@@ -1,0 +1,6 @@
+{
+  "name": "ParlezBien - French Learning Platform",
+  "description": "Comprehensive French language learning and Canadian immigration exam preparation (TEF & TCF Canada) with personal AI French teacher and 6 explanation languages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
