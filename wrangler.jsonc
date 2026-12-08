@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "parlez-bien2",
+  "compatibility_date": "2026-12-08",
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "parlezbien-db",
+      "database_id": "b4c917e9-9c8f-46c2-8117-bcca354f93ab"
+    }
+  ]
+}
