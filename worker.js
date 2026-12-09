@@ -35,6 +35,14 @@ async function ensureSchema(db) {
         setting_value TEXT NOT NULL,
         updated_at INTEGER NOT NULL
       )`),
+      db.prepare(`CREATE TABLE IF NOT EXISTS admin_activity (
+        id TEXT PRIMARY KEY,
+        actor_email TEXT NOT NULL,
+        action TEXT NOT NULL,
+        target_email TEXT,
+        details TEXT,
+        created_at INTEGER NOT NULL
+      )`),
       db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
         VALUES ('trial_duration_minutes', '5', unixepoch())`)
     ]).catch((error) => {
@@ -78,6 +86,13 @@ function readCookie(request, name) {
   const cookies = request.headers.get("Cookie") || "";
   const part = cookies.split(";").map(v => v.trim()).find(v => v.startsWith(name + "="));
   return part ? part.slice(name.length + 1) : null;
+}
+
+async function recordAdminActivity(db, actorEmail, action, targetEmail = null, details = null) {
+  await db.prepare(`INSERT INTO admin_activity (id, actor_email, action, target_email, details, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), String(actorEmail).toLowerCase(), action, targetEmail ? String(targetEmail).toLowerCase() : null,
+      details ? JSON.stringify(details) : null, Date.now()).run();
 }
 
 function publicUser(row, now) {
@@ -203,6 +218,7 @@ async function googleAuthHandler(request, env, path) {
         VALUES (?, ?, ?, '', ?, ?, 'English', 'general', 'A1', ?, ?, ?, ?, 1)`)
         .bind(userId, name, email, unusablePasswordHash, salt, isApprovedAdmin ? "admin" : "student", Date.now(), Date.now(), trialMinutes).run();
     }
+    if (isApprovedAdmin) await recordAdminActivity(env.DB, email, "admin_login_google");
     const token = randomToken();
     const now = Date.now();
     await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
@@ -264,6 +280,7 @@ async function authHandler(request, env, path) {
     if (!row) return json({ error: "Invalid email or password." }, 401);
     const candidate = await hashPassword(password, row.password_salt);
     if (candidate !== row.password_hash) return json({ error: "Invalid email or password." }, 401);
+    if (row.role === "admin") await recordAdminActivity(env.DB, row.email, "admin_login_password");
     const token = randomToken();
     await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
       .bind(await sha256(token), row.id, now + SESSION_DAYS * 86400000, now).run();
@@ -282,7 +299,13 @@ async function authHandler(request, env, path) {
 
   if (path === "/api/auth/logout" && request.method === "POST") {
     const token = readCookie(request, "pb_session");
-    if (token) await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    if (token) {
+      const sessionUser = await env.DB.prepare(`SELECT s.email, s.role FROM students s
+        JOIN sessions x ON x.student_id = s.id WHERE x.token_hash = ? AND x.expires_at > ?`)
+        .bind(await sha256(token), now).first();
+      if (sessionUser?.role === "admin") await recordAdminActivity(env.DB, sessionUser.email, "admin_logout");
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await sha256(token)).run();
+    }
     return json({ ok: true }, 200, { "Set-Cookie": cookieHeader("", 0) });
   }
 
@@ -366,7 +389,14 @@ async function adminHandler(request, env, path) {
         VALUES (?, ?, ?, '', ?, ?, 'English', 'general', 'A1', 'admin', ?, NULL, ?, 0, 1)`)
         .bind(userId, name, email, passwordHash, salt, now, DEFAULT_TRIAL_MINUTES).run();
     }
+    await recordAdminActivity(env.DB, admin.email, "second_admin_password_set", email);
     return json({ ok: true, email });
+  }
+
+  if (path === "/api/admin/activity" && request.method === "GET") {
+    const rows = await env.DB.prepare(`SELECT id, actor_email, action, target_email, details, created_at
+      FROM admin_activity ORDER BY created_at DESC LIMIT 300`).all();
+    return json({ activities: rows.results || [] });
   }
 
   if (path === "/api/admin/overview" && request.method === "GET") {
