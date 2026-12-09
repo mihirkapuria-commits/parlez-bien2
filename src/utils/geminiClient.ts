@@ -15,7 +15,4 @@ export async function askGemini(prompt: string, systemInstruction?: string): Pro
     return data.text || "Désolé, je n'ai pas pu comprendre. (AI response empty)";
   } catch (error: any) {
     console.error("Gemini API call failed:", error);
-    // Fallback response for offline or unconfigured API key
-    return `[AI Simulated Response]: Je comprends votre message. En tant que votre professeur particulier de français chez ParlezBien, je vous encourage à continuer vos efforts pour le TEF Canada! (Erreur de connexion API: ${error.message || 'clé manquante'})`;
-  }
-}
+    throw new Error(error instanceof Error ? error.message : 'Gemini request failed. Please try again.');\n  }\n}\n
