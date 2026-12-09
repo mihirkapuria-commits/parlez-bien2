@@ -122,7 +122,7 @@ async function authHandler(request, env, path) {
     const objective = String(body?.objective || "general");
     const languages = ["English", "Hindi", "Gujarati", "Marathi", "Tamil", "Kannada"];
     const objectives = ["conversational", "tef_canada", "tcf_canada", "general"];
-    if (!name || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !phone || password.length < 8) {
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !phone || password.length < 8) {
       return json({ error: "Enter your name, a valid email, mobile number and a password of at least 8 characters." }, 400);
     }
     if (!languages.includes(language) || !objectives.includes(objective)) {
