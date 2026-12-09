@@ -24,6 +24,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   // Form states
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [explanationLanguage, setExplanationLanguage] = useState<ExplanationLanguage>('English');
@@ -57,6 +58,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError('');
     if (password.length < 8) {
       setError('Please use a password with at least 8 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError('The passwords do not match. Please check both fields.');
       return;
     }
     try {
@@ -111,8 +116,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {mode === 'forgot' && 'Reset Your Password'}
           </h2>
           <p className="text-xs text-indigo-300 mt-1">
-            {mode === 'login' && 'Enter your credentials to access your dashboard'}
-            {mode === 'register' && 'Includes a free trial & instant AI teacher access'}
+            {mode === 'login' && 'Student and administrator sign-in'}
+            {mode === 'register' && 'Create an account to begin your 5-minute free learning trial'}
             {mode === 'forgot' && 'We will email you secure recovery steps'}
           </p>
         </div>
@@ -258,6 +263,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Confirm Password</label>
+              <div className="relative">
+                <Lock className="absolute left-3.5 top-3 w-4 h-4 text-slate-400" />
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPassword}
+                  onChange={e => setConfirmPassword(e.target.value)}
+                  placeholder="Enter the same password again"
+                  className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Explanation Language</label>
@@ -295,7 +316,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               type="submit"
               className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-3"
             >
-              Create Account & Start Free Trial
+              Create Account & Start Free Learning
             </button>
 
             <div className="text-center pt-3 border-t border-slate-800 text-xs text-slate-400">
