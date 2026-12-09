@@ -194,7 +194,7 @@ export default {
         return json({ status: "error", database: "unavailable" }, 500);
       }
     }
-    if (url.pathname.startsWith("/api/auth/")) {
+    if (url.pathname === "/api/gemini") {\n      try { return await geminiHandler(request, env); }\n      catch (error) { return json({ error: "Gemini service is temporarily unavailable." }, 502); }\n    }\n    if (url.pathname.startsWith("/api/auth/")) {
       try {
         return await authHandler(request, env, url.pathname);
       } catch (error) {
