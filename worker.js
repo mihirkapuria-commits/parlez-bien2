@@ -108,6 +108,96 @@ function publicUser(row, now) {
   };
 }
 
+async function googleAuthHandler(request, env, path) {
+  await ensureSchema(env.DB);
+  const url = new URL(request.url);
+  const redirectUri = "https://parlezbien.com/api/auth/google/callback";
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    return json({ error: "Google sign-in is not configured yet." }, 503);
+  }
+  if (path === "/api/auth/google/start" && request.method === "GET") {
+    const state = randomToken();
+    const params = new URLSearchParams({
+      client_id: env.GOOGLE_CLIENT_ID,
+      redirect_uri: redirectUri,
+      response_type: "code",
+      scope: "openid email profile",
+      state,
+      prompt: "select_account"
+    });
+    return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(), 302, {
+      "Set-Cookie": "pb_google_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600"
+    });
+  }
+  if (path === "/api/auth/google/callback" && request.method === "GET") {
+    const state = url.searchParams.get("state") || "";
+    const savedState = readCookie(request, "pb_google_state") || "";
+    const code = url.searchParams.get("code") || "";
+    const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
+    if (!state || !savedState || state !== savedState || !code) {
+      return new Response("Google sign-in could not be verified. Please try again.", { status: 400, headers: { "Set-Cookie": clearState } });
+    }
+    const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        code,
+        client_id: env.GOOGLE_CLIENT_ID,
+        client_secret: env.GOOGLE_CLIENT_SECRET,
+        redirect_uri: redirectUri,
+        grant_type: "authorization_code"
+      })
+    });
+    const tokenData = await tokenResponse.json().catch(() => ({}));
+    if (!tokenResponse.ok || !tokenData.id_token) {
+      return new Response("Google sign-in failed. Please try again.", { status: 401, headers: { "Set-Cookie": clearState } });
+    }
+    const verifyResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(tokenData.id_token));
+    const claims = await verifyResponse.json().catch(() => ({}));
+    const nowSeconds = Math.floor(Date.now() / 1000);
+    if (!verifyResponse.ok || claims.aud !== env.GOOGLE_CLIENT_ID ||
+        !["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) ||
+        claims.email_verified !== "true" || Number(claims.exp) <= nowSeconds ||
+        !claims.email || !claims.sub) {
+      return new Response("Google account verification failed. Please use a verified Google account.", { status: 403, headers: { "Set-Cookie": clearState } });
+    }
+
+    const email = String(claims.email).trim().toLowerCase();
+    const name = String(claims.name || email.split("@")[0]).slice(0, 120);
+    const admins = ["mihirkapuria@gmail.com", "yashsamir.desai@skema.edu"];
+    const isApprovedAdmin = admins.includes(email);
+    const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
+    let userId;
+    if (existing) {
+      userId = existing.id;
+      if (isApprovedAdmin) {
+        await env.DB.prepare("UPDATE students SET role = 'admin', name = ? WHERE id = ?").bind(name, userId).run();
+      } else {
+        await env.DB.prepare("UPDATE students SET name = ? WHERE id = ?").bind(name, userId).run();
+      }
+    } else {
+      userId = crypto.randomUUID();
+      const salt = randomToken().slice(0, 32);
+      const unusablePasswordHash = await hashPassword(randomToken(), salt);
+      const setting = await env.DB.prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'trial_duration_minutes'").first();
+      const trialMinutes = Math.max(1, Math.min(60, Number(setting?.setting_value || DEFAULT_TRIAL_MINUTES)));
+      await env.DB.prepare(`INSERT INTO students
+        (id, name, email, phone, password_hash, password_salt, explanation_language, objective, proficiency, role, created_at, trial_started_at, trial_duration_minutes, trial_used)
+        VALUES (?, ?, ?, '', ?, ?, 'English', 'general', 'A1', ?, ?, ?, ?, 1)`)
+        .bind(userId, name, email, unusablePasswordHash, salt, isApprovedAdmin ? "admin" : "student", Date.now(), Date.now(), trialMinutes).run();
+    }
+    const token = randomToken();
+    const now = Date.now();
+    await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+      .bind(await sha256(token), userId, now + SESSION_DAYS * 86400000, now).run();
+    const row = await env.DB.prepare("SELECT * FROM students WHERE id = ?").bind(userId).first();
+    const headers = new Headers({ "Set-Cookie": cookieHeader(token, SESSION_DAYS * 86400), "Location": "https://parlezbien.com/?google_auth=success" });
+    headers.append("Set-Cookie", clearState);
+    return new Response(null, { status: 302, headers });
+  }
+  return json({ error: "Not found." }, 404);
+}
+
 async function authHandler(request, env, path) {
   await ensureSchema(env.DB);
   const now = Date.now();
@@ -269,6 +359,10 @@ export default {
     if (url.pathname.startsWith("/api/admin/")) {
       try { return await adminHandler(request, env, url.pathname); }
       catch (error) { return json({ error: "Unable to load administrator data." }, 500); }
+    }
+    if (url.pathname.startsWith("/api/auth/google/")) {
+      try { return await googleAuthHandler(request, env, url.pathname); }
+      catch (error) { return new Response("Google sign-in is temporarily unavailable.", { status: 502 }); }
     }
     if (url.pathname.startsWith("/api/auth/")) {
       try {
