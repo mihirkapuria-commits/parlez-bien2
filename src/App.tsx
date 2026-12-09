@@ -198,8 +198,8 @@ export default function App() {
       />
 
       <AdminDashboard
-        isOpen={adminDashboardOpen}
-        onClose={() => setAdminDashboardOpen(false)}
+        isOpen={adminDashboardOpen || activeModule === 'admin'}
+        onClose={() => { setAdminDashboardOpen(false); if (activeModule === 'admin') setActiveModule('learning'); }}
         adminSettings={adminSettings}
         onUpdateSettings={handleUpdateAdminSettings}
       />
