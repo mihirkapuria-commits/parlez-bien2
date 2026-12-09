@@ -23,10 +23,16 @@ import { ExploreFrenchView } from './components/dashboard/ExploreFrenchView';
 import { HistoryCultureView } from './components/dashboard/HistoryCultureView';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('parlezbien_current_user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [sessionLoading, setSessionLoading] = useState(true);
+
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(response => response.json())
+      .then(data => { if (data.user) setCurrentUser(data.user as User); })
+      .catch(() => setCurrentUser(null))
+      .finally(() => setSessionLoading(false));
+  }, []);
 
   const [activeModule, setActiveModule] = useState<string>(() => {
     if (window.location.hash === '#privacy') return 'privacy';
@@ -70,19 +76,17 @@ export default function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleRegisterSuccess = (user: User) => {
     setCurrentUser(user);
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleLogout = () => {
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     setCurrentUser(null);
-    localStorage.removeItem('parlezbien_current_user');
     setActiveModule('homepage');
   };
 
@@ -90,7 +94,7 @@ export default function App() {
     if (currentUser) {
       const updated = { ...currentUser, explanationLanguage: lang };
       setCurrentUser(updated);
-      localStorage.setItem('parlezbien_current_user', JSON.stringify(updated));
+      
     }
   };
 
@@ -101,6 +105,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
+      {sessionLoading && <div className="fixed inset-0 z-[100] bg-slate-950 flex items-center justify-center text-slate-300">Loading ParlezBien…</div>}
       
       {/* Privacy Policy Full-Page View */}
       {activeModule === 'privacy' ? (
@@ -187,7 +192,6 @@ export default function App() {
               subscription: { ...currentUser.subscription, active: true }
             };
             setCurrentUser(updated);
-            localStorage.setItem('parlezbien_current_user', JSON.stringify(updated));
           }
         }}
         onOpenAuth={() => { setAuthModalMode('login'); setAuthModalOpen(true); }}
