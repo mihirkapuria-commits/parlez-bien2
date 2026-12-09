@@ -7,6 +7,7 @@ import { LandingHomepage } from './components/LandingHomepage';
 import { AuthModal } from './components/AuthModal';
 import { CheckoutModal } from './components/CheckoutModal';
 import { AdminDashboard } from './components/AdminDashboard';
+import { PrivacyPolicyView } from './components/PrivacyPolicyView';
 import { DashboardSidebar } from './components/dashboard/DashboardSidebar';
 import { MyLearningView } from './components/dashboard/MyLearningView';
 import { AITeacherView } from './components/dashboard/AITeacherView';
@@ -20,36 +21,37 @@ import { MockExamsView } from './components/dashboard/MockExamsView';
 import { MyProgressView } from './components/dashboard/MyProgressView';
 import { ExploreFrenchView } from './components/dashboard/ExploreFrenchView';
 import { HistoryCultureView } from './components/dashboard/HistoryCultureView';
-import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [currentUser, setCurrentUser] = useState<User | null>(() => {
+    const saved = localStorage.getItem('parlezbien_current_user');
+    return saved ? JSON.parse(saved) : null;
+  });
 
-  const [activeModule, setActiveModule] = useState<string>('homepage');
+  const [activeModule, setActiveModule] = useState<string>(() => {
+    if (window.location.hash === '#privacy') return 'privacy';
+    return 'homepage';
+  });
+
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [adminDashboardOpen, setAdminDashboardOpen] = useState(false);
-  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
 
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(() => {
     const saved = localStorage.getItem('parlezbien_admin_settings');
     return saved ? JSON.parse(saved) : INITIAL_ADMIN_SETTINGS;
   });
 
-  // Restore the signed-in account from the secure HttpOnly session cookie.
+  // Handle hash changes for URL routing
   useEffect(() => {
-    fetch('/api/auth/me', { credentials: 'include' })
-      .then(response => response.json())
-      .then(data => {
-        if (data.user) {
-          setCurrentUser(data.user as User);
-          setActiveModule('learning');
-        }
-      })
-      .catch(() => {
-        // A visitor without a valid session remains on the homepage.
-      });
+    const handleHashChange = () => {
+      if (window.location.hash === '#privacy') {
+        setActiveModule('privacy');
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
   // Free trial timer check
@@ -59,7 +61,6 @@ export default function App() {
     const interval = setInterval(() => {
       const elapsedMinutes = (Date.now() - currentUser.subscription.trialStartedAt) / 60000;
       if (elapsedMinutes >= currentUser.subscription.trialDurationMinutes) {
-        // Trial expired prompt
         setCheckoutModalOpen(true);
       }
     }, 10000);
@@ -69,17 +70,19 @@ export default function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
+    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleRegisterSuccess = (user: User) => {
     setCurrentUser(user);
+    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleLogout = () => {
-    fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     setCurrentUser(null);
+    localStorage.removeItem('parlezbien_current_user');
     setActiveModule('homepage');
   };
 
@@ -87,6 +90,7 @@ export default function App() {
     if (currentUser) {
       const updated = { ...currentUser, explanationLanguage: lang };
       setCurrentUser(updated);
+      localStorage.setItem('parlezbien_current_user', JSON.stringify(updated));
     }
   };
 
@@ -98,8 +102,16 @@ export default function App() {
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col font-sans">
       
-      {/* If logged in and on a dashboard module */}
-      {currentUser && activeModule !== 'homepage' ? (
+      {/* Privacy Policy Full-Page View */}
+      {activeModule === 'privacy' ? (
+        <PrivacyPolicyView
+          onBackToHome={() => {
+            setActiveModule('homepage');
+            window.location.hash = '';
+          }}
+          currentLang={currentUser?.explanationLanguage || 'English'}
+        />
+      ) : currentUser && activeModule !== 'homepage' ? (
         <div className="flex h-screen overflow-hidden">
           <DashboardSidebar
             activeModule={activeModule}
@@ -145,7 +157,12 @@ export default function App() {
             />
           </main>
 
-          <Footer onOpenPrivacy={() => setPrivacyModalOpen(true)} />
+          <Footer
+            onOpenPrivacy={() => {
+              setActiveModule('privacy');
+              window.location.hash = '#privacy';
+            }}
+          />
         </>
       )}
 
@@ -181,11 +198,6 @@ export default function App() {
         onClose={() => setAdminDashboardOpen(false)}
         adminSettings={adminSettings}
         onUpdateSettings={handleUpdateAdminSettings}
-      />
-
-      <PrivacyPolicyModal
-        isOpen={privacyModalOpen}
-        onClose={() => setPrivacyModalOpen(false)}
       />
 
     </div>
