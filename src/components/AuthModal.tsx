@@ -116,7 +116,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {mode === 'forgot' && 'Reset Your Password'}
           </h2>
           <p className="text-xs text-indigo-300 mt-1">
-            {mode === 'login' && 'Student and administrator sign-in'}
+            {mode === 'login' && 'Sign in to continue learning'}
             {mode === 'register' && 'Create an account to begin your 5-minute free learning trial'}
             {mode === 'forgot' && 'We will email you secure recovery steps'}
           </p>
@@ -138,9 +138,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* LOGIN FORM */}
         {mode === 'login' && (
           <form onSubmit={handleLogin} className="space-y-4">
-            <p className="text-xs text-indigo-300 bg-indigo-950/40 border border-indigo-900/60 rounded-lg p-3">
-              Student and administrator accounts sign in here. The Admin Panel appears only for authorised administrator accounts.
-            </p>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Email Address</label>
               <div className="relative">
