@@ -16,6 +16,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   const [students, setStudents] = useState<User[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [secondAdminPassword, setSecondAdminPassword] = useState('');
+  const [passwordMessage, setPasswordMessage] = useState('');
+  const [savingPassword, setSavingPassword] = useState(false);
 
   const loadData = async () => {
     setLoading(true); setError('');
@@ -36,6 +39,27 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   };
 
   useEffect(() => { if (isOpen) loadData(); }, [isOpen]);
+
+  const saveSecondAdminPassword = async () => {
+    setError(''); setPasswordMessage('');
+    if (secondAdminPassword.length < 8) { setError('Please enter a password with at least 8 characters.'); return; }
+    setSavingPassword(true);
+    try {
+      const response = await fetch('/api/admin/second-admin-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ password: secondAdminPassword })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save the second administrator password.');
+      setSecondAdminPassword('');
+      setPasswordMessage('Password saved. The second administrator can now sign in using the email address shown above.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save password.');
+    } finally { setSavingPassword(false); }
+  };
+
 
   if (!isOpen) return null;
   const tabs = [
@@ -60,7 +84,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       {tab==='students' && <section><h2 className="text-2xl font-bold mb-5">Student directory</h2><div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Name','Email','Learning goal','Level','Account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-3 font-medium">{s.name}</td><td className="p-3 text-slate-300">{s.email}</td><td className="p-3">{s.objective.replace('_',' ').toUpperCase()}</td><td className="p-3">{s.proficiency}</td><td className="p-3">{s.subscription.active?'Paid':s.subscription.trialActive?'Trial':'Expired / free'}</td></tr>)}</tbody></table>{!loading && students.length===0 && <p className="p-5 text-slate-400">No student accounts have been registered yet.</p>}</div></section>}
       {tab==='courses' && <section><h2 className="text-2xl font-bold mb-3">Course and lesson structure</h2><p className="text-slate-400 mb-5">The student pathway is organised by CEFR level, with a separate exam-preparation route.</p><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{['A1 — Beginner','A2 — Elementary','B1 — Intermediate','B2 — Upper intermediate','C1 — Advanced','C2 — Proficiency','TEF Canada preparation','TCF Canada preparation'].map(x=><div key={x} className="p-4 rounded-xl bg-slate-900 border border-slate-800"><BookOpen className="text-indigo-300 mb-2"/><p className="font-semibold">{x}</p><p className="text-xs text-slate-500 mt-1">Curriculum structure ready for lesson authoring</p></div>)}</div></section>}
       {tab==='ai' && <section><h2 className="text-2xl font-bold mb-3">Gemini AI</h2><p className="text-slate-300">AI teacher connection uses the secure Worker endpoint. API key status is not displayed in the browser.</p><p className="text-sm text-amber-300 mt-3">To activate Gemini, add GEMINI_API_KEY under Worker Settings → Variables and Secrets → Secrets.</p></section>}
-      {tab==='settings' && <section><h2 className="text-2xl font-bold mb-3">Platform settings</h2><p className="text-slate-400">Pricing, trial rules, access controls and language settings will be connected to D1 in the next implementation pass.</p></section>}
+      {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
+        <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800">
+          <h3 className="text-lg font-semibold mb-2">Second administrator password</h3>
+          <p className="text-sm text-slate-400 mb-4">Set or reset the password for yashsamir.desai@skema.edu. Only the primary administrator can use this control.</p>
+          <label className="block text-xs font-semibold text-slate-300 mb-2">New password (minimum 8 characters)</label>
+          <input type="password" autoComplete="new-password" value={secondAdminPassword} onChange={e=>setSecondAdminPassword(e.target.value)} placeholder="Enter a new password" className="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          <button onClick={saveSecondAdminPassword} disabled={savingPassword || secondAdminPassword.length<8} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingPassword?'Saving…':'Save second administrator password'}</button>
+          {passwordMessage && <p className="text-sm text-emerald-300 mt-3">{passwordMessage}</p>}
+        </div>
+        <p className="text-slate-400 mt-5">Pricing, trial rules, access controls and language settings will be connected to D1 in a later implementation pass.</p>
+      </section>}
     </div>
   </div>;
 };
