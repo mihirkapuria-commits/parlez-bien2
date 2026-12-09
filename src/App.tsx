@@ -22,10 +22,22 @@ import { ExploreFrenchView } from './components/dashboard/ExploreFrenchView';
 import { HistoryCultureView } from './components/dashboard/HistoryCultureView';
 
 export default function App() {
-  const [currentUser, setCurrentUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('parlezbien_current_user');
-    return saved ? JSON.parse(saved) : null;
-  });
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+
+  // Restore the signed-in account from the secure HttpOnly session cookie.
+  useEffect(() => {
+    fetch('/api/auth/me', { credentials: 'include' })
+      .then(response => response.json())
+      .then(data => {
+        if (data.user) {
+          setCurrentUser(data.user as User);
+          setActiveModule('learning');
+        }
+      })
+      .catch(() => {
+        // A visitor without a valid session remains on the homepage.
+      });
+  }, []);
 
   const [activeModule, setActiveModule] = useState<string>('homepage');
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -55,19 +67,17 @@ export default function App() {
 
   const handleLoginSuccess = (user: User) => {
     setCurrentUser(user);
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleRegisterSuccess = (user: User) => {
     setCurrentUser(user);
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(user));
     setActiveModule('learning');
   };
 
   const handleLogout = () => {
+    fetch('/api/auth/logout', { method: 'POST', credentials: 'include' }).catch(() => {});
     setCurrentUser(null);
-    localStorage.removeItem('parlezbien_current_user');
     setActiveModule('homepage');
   };
 
@@ -75,7 +85,6 @@ export default function App() {
     if (currentUser) {
       const updated = { ...currentUser, explanationLanguage: lang };
       setCurrentUser(updated);
-      localStorage.setItem('parlezbien_current_user', JSON.stringify(updated));
     }
   };
 
