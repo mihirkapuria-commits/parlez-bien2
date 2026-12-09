@@ -182,6 +182,46 @@ async function authHandler(request, env, path) {
   return json({ error: "Not found" }, 404);
 }
 
+
+async function geminiHandler(request, env) {
+  await ensureSchema(env.DB);
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+  const token = readCookie(request, "pb_session");
+  if (!token) return json({ error: "Please sign in to use the AI teacher." }, 401);
+  const now = Date.now();
+  const user = await env.DB.prepare(`SELECT s.* FROM students s
+    JOIN sessions x ON x.student_id = s.id
+    WHERE x.token_hash = ? AND x.expires_at > ? AND s.is_active = 1`)
+    .bind(await sha256(token), now).first();
+  if (!user) return json({ error: "Your session has expired. Please sign in again." }, 401);
+  const paidActive = !!user.paid_until && user.paid_until > now;
+  const trialEnd = (user.trial_started_at || 0) + (user.trial_duration_minutes || DEFAULT_TRIAL_MINUTES) * 60000;
+  const trialActive = !!user.trial_used && trialEnd > now;
+  if (user.role !== "admin" && !paidActive && !trialActive) {
+    return json({ error: "Your free learning trial has ended. Please continue with an active plan." }, 403);
+  }
+  if (!env.GEMINI_API_KEY) return json({ error: "Gemini is not configured yet. Add the GEMINI_API_KEY secret in Cloudflare Worker settings." }, 503);
+  const body = await request.json().catch(() => null);
+  const prompt = String(body?.prompt || "").trim();
+  const systemInstruction = String(body?.systemInstruction || "").trim();
+  if (!prompt) return json({ error: "Please enter a question." }, 400);
+  if (prompt.length > 12000 || systemInstruction.length > 4000) return json({ error: "Your message is too long. Please shorten it." }, 413);
+  const googleResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.6, maxOutputTokens: 1800 }
+    })
+  });
+  const result = await googleResponse.json().catch(() => ({}));
+  if (!googleResponse.ok) return json({ error: "Gemini could not complete the request. Check the API key and quota settings." }, 502);
+  const answer = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
+  if (!answer) return json({ error: "Gemini returned an empty response. Please try again." }, 502);
+  return json({ text: answer });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
