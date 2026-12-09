@@ -222,6 +222,34 @@ async function geminiHandler(request, env) {
   return json({ text: answer });
 }
 
+
+async function adminHandler(request, env, path) {
+  await ensureSchema(env.DB);
+  const token = readCookie(request, "pb_session");
+  if (!token) return json({ error: "Administrator sign-in required." }, 401);
+  const now = Date.now();
+  const admin = await env.DB.prepare(`SELECT s.* FROM students s
+    JOIN sessions x ON x.student_id = s.id
+    WHERE x.token_hash = ? AND x.expires_at > ? AND s.is_active = 1`)
+    .bind(await sha256(token), now).first();
+  if (!admin || admin.role !== "admin") return json({ error: "Administrator access is required." }, 403);
+
+  if (path === "/api/admin/overview" && request.method === "GET") {
+    const counts = await env.DB.prepare(`SELECT
+      COUNT(*) AS total_students,
+      SUM(CASE WHEN paid_until > ? THEN 1 ELSE 0 END) AS paid_students,
+      SUM(CASE WHEN trial_used = 1 AND trial_started_at + trial_duration_minutes * 60000 > ? AND (paid_until IS NULL OR paid_until <= ?) THEN 1 ELSE 0 END) AS active_trials
+      FROM students WHERE role = 'student'`).bind(now, now, now).first();
+    return json({ totalStudents: counts?.total_students || 0, paidStudents: counts?.paid_students || 0, activeTrials: counts?.active_trials || 0 });
+  }
+
+  if (path === "/api/admin/students" && request.method === "GET") {
+    const rows = await env.DB.prepare("SELECT * FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 500").all();
+    return json({ students: (rows.results || []).map(row => publicUser(row, now)) });
+  }
+  return json({ error: "Not found." }, 404);
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -234,7 +262,11 @@ export default {
         return json({ status: "error", database: "unavailable" }, 500);
       }
     }
-    if (url.pathname === "/api/gemini") {\n      try { return await geminiHandler(request, env); }\n      catch (error) { return json({ error: "Gemini service is temporarily unavailable." }, 502); }\n    }\n    if (url.pathname.startsWith("/api/auth/")) {
+    if (url.pathname === "/api/gemini") {\n      try { return await geminiHandler(request, env); }\n      catch (error) { return json({ error: "Gemini service is temporarily unavailable." }, 502); }\n    }\n    if (url.pathname.startsWith("/api/admin/")) {
+      try { return await adminHandler(request, env, url.pathname); }
+      catch (error) { return json({ error: "Unable to load administrator data." }, 500); }
+    }
+    if (url.pathname.startsWith("/api/auth/")) {
       try {
         return await authHandler(request, env, url.pathname);
       } catch (error) {
