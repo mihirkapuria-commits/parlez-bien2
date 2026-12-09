@@ -4,7 +4,7 @@ export const UI_STRINGS: Record<ExplanationLanguage, Record<string, string>> = {
   English: {
     brandName: "ParlezBien",
     tagline: "Learn French. Speak with Confidence.",
-    startLearning: "Start Learning",
+    startLearning: "Start Free Learning",
     login: "Login",
     register: "Register",
     dashboard: "Dashboard",
