@@ -33,114 +33,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    // Check demo admin or saved users
-    if (email === 'admin@parlezbien.com' && password === 'admin123') {
-      const adminUser: User = {
-        id: 'usr-admin',
-        name: 'Dr. Hélène Laurent',
-        email: 'admin@parlezbien.com',
-        phone: '+91 91111 22222',
-        explanationLanguage: 'English',
-        objective: 'general',
-        proficiency: 'C2',
-        role: 'admin',
-        subscription: {
-          active: true,
-          expiryDate: '2035-12-08',
-          plan: 'Administrator Full Access',
-          trialActive: false,
-          trialStartedAt: 0,
-          trialDurationMinutes: 5
-        },
-        streak: 365,
-        xp: 99999,
-        createdAt: '2025-01-01'
-      };
-      onLoginSuccess(adminUser);
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, password })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to sign in.');
+      onLoginSuccess(data.user as User);
       onClose();
-      return;
-    }
-
-    // Default demo student login or localStorage check
-    const storedUsersStr = localStorage.getItem('parlezbien_users');
-    const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-    const found = users.find(u => u.email === email && u.password === password);
-
-    if (found) {
-      onLoginSuccess(found);
-      onClose();
-    } else if (email === 'student@parlezbien.com' || email === 'aarav@example.com') {
-      const studentUser: User = {
-        id: 'usr-1',
-        name: 'Aarav Sharma',
-        email: email,
-        phone: '+91 98765 43210',
-        explanationLanguage: 'Hindi',
-        objective: 'tef_canada',
-        proficiency: 'B1',
-        role: 'student',
-        subscription: {
-          active: true,
-          expiryDate: '2029-12-08',
-          plan: 'ParlezBien 3-Year Immersion',
-          trialActive: false,
-          trialStartedAt: 0,
-          trialDurationMinutes: 5
-        },
-        streak: 14,
-        xp: 2850,
-        createdAt: '2026-11-01'
-      };
-      onLoginSuccess(studentUser);
-      onClose();
-    } else {
-      setError('Invalid email or password. Try aarav@example.com or admin@parlezbien.com / admin123.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
     }
   };
 
-  const handleRegister = (e: React.FormEvent) => {
+  const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    if (!name || !email || !password || !phone) {
-      setError('Please fill in all required fields.');
+    if (password.length < 8) {
+      setError('Please use a password with at least 8 characters.');
       return;
     }
-
-    const newUser: User = {
-      id: 'usr-' + Date.now(),
-      name,
-      email,
-      phone,
-      password,
-      explanationLanguage,
-      objective,
-      proficiency: 'A1',
-      role: 'student',
-      subscription: {
-        active: false,
-        expiryDate: '',
-        plan: 'Free Trial',
-        trialActive: true,
-        trialStartedAt: Date.now(),
-        trialDurationMinutes: 5
-      },
-      streak: 1,
-      xp: 100,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-
-    const storedUsersStr = localStorage.getItem('parlezbien_users');
-    const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-    users.push(newUser);
-    localStorage.setItem('parlezbien_users', JSON.stringify(users));
-
-    onRegisterSuccess(newUser);
-    onClose();
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ name, email, phone, password, explanationLanguage, objective })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to create account.');
+      onRegisterSuccess(data.user as User);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create account. Please try again.');
+    }
   };
 
   const handleForgot = (e: React.FormEvent) => {
@@ -149,7 +81,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Please enter your email address.');
       return;
     }
-    setSuccessMessage('Password recovery instructions sent to your email.');
+    setError('Password recovery is not connected yet. Please contact support for help.');
     setTimeout(() => {
       setMode('login');
       setSuccessMessage('');
@@ -180,7 +112,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </h2>
           <p className="text-xs text-indigo-300 mt-1">
             {mode === 'login' && 'Enter your credentials to access your dashboard'}
-            {mode === 'register' && 'Includes 5-minute free trial & instant AI teacher access'}
+            {mode === 'register' && 'Includes a free trial & instant AI teacher access'}
             {mode === 'forgot' && 'We will email you secure recovery steps'}
           </p>
         </div>
@@ -320,7 +252,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   required
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  placeholder="At least 6 characters"
+                  placeholder="At least 8 characters"
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
                 />
               </div>
