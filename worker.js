@@ -161,7 +161,7 @@ async function googleAuthHandler(request, env, path) {
     const nowSeconds = Math.floor(Date.now() / 1000);
     if (!verifyResponse.ok || claims.aud !== env.GOOGLE_CLIENT_ID ||
         !["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) ||
-        claims.email_verified !== "true" || claims.nonce !== savedNonce || Number(claims.exp) <= nowSeconds ||
+        (claims.email_verified !== true && claims.email_verified !== "true") || claims.nonce !== savedNonce || Number(claims.exp) <= nowSeconds ||
         !claims.email || !claims.sub) {
       return new Response("Google account verification failed. Please use a verified Google account.", { status: 403, headers: { "Set-Cookie": clearState } });
     }
