@@ -150,8 +150,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {mode === 'login' && (
           <form onSubmit={handleLogin} className="space-y-4">
             <button type="button" onClick={startGoogleSignIn} className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-3">
-              <span className="font-black text-lg">G</span> Continue with Google
+              <span className="font-black text-lg">G</span> Admin Sign-In with Google
             </button>
+            <p className="text-center text-[11px] text-amber-300">Google sign-in is reserved for administrators only. Students should sign in with email and password.</p>
             <div className="flex items-center gap-3 text-[11px] text-slate-500"><span className="h-px flex-1 bg-slate-700"/><span>OR USE EMAIL</span><span className="h-px flex-1 bg-slate-700"/></div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Email Address</label>
