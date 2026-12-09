@@ -178,7 +178,7 @@ async function googleAuthHandler(request, env, path) {
 
     const email = String(claims.email).trim().toLowerCase();
     const name = String(claims.name || email.split("@")[0]).slice(0, 120);
-    const admins = ["mihirkapuria@gmail.com", "yashsamir.desai@skema.edu"];
+    const admins = ["mihirkapuria@gmail.com"];
     const isApprovedAdmin = admins.includes(email);
     const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
     if (existing && !existing.is_active) {
