@@ -9,11 +9,13 @@ interface AdminDashboardProps {
   onUpdateSettings: (newSettings: AdminSettings) => void;
 }
 type Overview = { totalStudents: number; paidStudents: number; activeTrials: number };
+type AdminActivity = { id: string; actor_email: string; action: string; target_email: string | null; details: string | null; created_at: number };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose }) => {
   const [tab, setTab] = useState<'overview'|'students'|'courses'|'ai'|'settings'>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [students, setStudents] = useState<User[]>([]);
+  const [activities, setActivities] = useState<AdminActivity[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [secondAdminPassword, setSecondAdminPassword] = useState('');
@@ -35,6 +37,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       setStudents(studentsData.students || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load administrator data.');
+    } finally { setLoading(false); }
+  };
+
+  const loadActivity = async () => {
+    setLoading(true); setError('');
+    try {
+      const response = await fetch('/api/admin/activity', { credentials: 'include' });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not load administrator activity.');
+      setActivities(data.activities || []);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to load administrator activity.');
     } finally { setLoading(false); }
   };
 
@@ -67,7 +81,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
     { id: 'students' as const, label: 'Students', icon: Users },
     { id: 'courses' as const, label: 'Courses & Lessons', icon: BookOpen },
     { id: 'ai' as const, label: 'Gemini AI', icon: Bot },
-    { id: 'settings' as const, label: 'Settings', icon: Settings }
+    { id: 'settings' as const, label: 'Settings', icon: Settings },
+    { id: 'activity' as const, label: 'Activity Log', icon: FileText }
   ];
   return <div className="fixed inset-0 z-50 bg-slate-950 text-white overflow-y-auto">
     <header className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-slate-900 border-b border-slate-800">
@@ -75,7 +90,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       <div className="flex gap-2"><button onClick={loadData} className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700" title="Refresh"><RefreshCw size={18}/></button><button onClick={onClose} className="p-2 rounded-lg bg-slate-800 hover:bg-slate-700" title="Close"><X size={18}/></button></div>
     </header>
     <div className="max-w-7xl mx-auto p-5 lg:p-8">
-      <nav className="flex flex-wrap gap-2 mb-7">{tabs.map(item=>{const Icon=item.icon;return <button key={item.id} onClick={()=>setTab(item.id)} className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold ${tab===item.id?'bg-indigo-600 text-white':'bg-slate-900 text-slate-300 border border-slate-800'}`}><Icon size={16}/>{item.label}</button>})}</nav>
+      <nav className="flex flex-wrap gap-2 mb-7">{tabs.map(item=>{const Icon=item.icon;return <button key={item.id} onClick={()=>{setTab(item.id); if(item.id==='activity') loadActivity();}} className={`flex items-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold ${tab===item.id?'bg-indigo-600 text-white':'bg-slate-900 text-slate-300 border border-slate-800'}`}><Icon size={16}/>{item.label}</button>})}</nav>
       {error && <div className="mb-5 p-4 rounded-xl border border-amber-700 bg-amber-950/40 text-amber-200 text-sm">{error}</div>}
       {loading && <p className="text-slate-400 text-sm mb-4">Loading live information from the database…</p>}
       {tab==='overview' && <section><h2 className="text-2xl font-bold mb-5">Platform overview</h2><div className="grid sm:grid-cols-3 gap-4">
@@ -84,6 +99,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       {tab==='students' && <section><h2 className="text-2xl font-bold mb-5">Student directory</h2><div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Name','Email','Learning goal','Level','Account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-3 font-medium">{s.name}</td><td className="p-3 text-slate-300">{s.email}</td><td className="p-3">{s.objective.replace('_',' ').toUpperCase()}</td><td className="p-3">{s.proficiency}</td><td className="p-3">{s.subscription.active?'Paid':s.subscription.trialActive?'Trial':'Expired / free'}</td></tr>)}</tbody></table>{!loading && students.length===0 && <p className="p-5 text-slate-400">No student accounts have been registered yet.</p>}</div></section>}
       {tab==='courses' && <section><h2 className="text-2xl font-bold mb-3">Course and lesson structure</h2><p className="text-slate-400 mb-5">The student pathway is organised by CEFR level, with a separate exam-preparation route.</p><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{['A1 — Beginner','A2 — Elementary','B1 — Intermediate','B2 — Upper intermediate','C1 — Advanced','C2 — Proficiency','TEF Canada preparation','TCF Canada preparation'].map(x=><div key={x} className="p-4 rounded-xl bg-slate-900 border border-slate-800"><BookOpen className="text-indigo-300 mb-2"/><p className="font-semibold">{x}</p><p className="text-xs text-slate-500 mt-1">Curriculum structure ready for lesson authoring</p></div>)}</div></section>}
       {tab==='ai' && <section><h2 className="text-2xl font-bold mb-3">Gemini AI</h2><p className="text-slate-300">AI teacher connection uses the secure Worker endpoint. API key status is not displayed in the browser.</p><p className="text-sm text-amber-300 mt-3">To activate Gemini, add GEMINI_API_KEY under Worker Settings → Variables and Secrets → Secrets.</p></section>}
+      {tab==='activity' && <section><div className="flex items-center justify-between gap-3 mb-5"><div><h2 className="text-2xl font-bold">Administrator activity log</h2><p className="text-sm text-slate-400 mt-1">Login, logout and sensitive administrator actions. Times are shown in your browser's local time.</p></div><button onClick={loadActivity} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Refresh log</button></div>
+        <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
+      </section>}
       {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
         <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800">
           <h3 className="text-lg font-semibold mb-2">Second administrator password</h3>
