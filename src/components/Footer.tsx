@@ -69,7 +69,7 @@ export const Footer: React.FC = () => {
         <div className="pt-8 border-t border-slate-900 flex flex-col md:flex-row items-center justify-between text-xs text-slate-500">
           <p>© {new Date().getFullYear()} ParlezBien.com. All rights reserved. Registered trademark.</p>
           <div className="flex space-x-6 mt-4 md:mt-0">
-            <a href="#privacy" className="hover:text-slate-400 transition-colors">Privacy Policy</a>
+            <a href="/assets/aistudio/Privacy-Policy-Parlezbien_8d49b258.pdf" target="_blank" rel="noopener noreferrer" className="hover:text-slate-400 transition-colors">Privacy Policy</a>
             <a href="#terms" className="hover:text-slate-400 transition-colors">Terms & Conditions</a>
             <a href="#refund" className="hover:text-slate-400 transition-colors">Refund & Access Policy</a>
           </div>
