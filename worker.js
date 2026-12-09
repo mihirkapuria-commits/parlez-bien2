@@ -336,20 +336,59 @@ async function geminiHandler(request, env) {
   const systemInstruction = String(body?.systemInstruction || "").trim();
   if (!prompt) return json({ error: "Please enter a question." }, 400);
   if (prompt.length > 12000 || systemInstruction.length > 4000) return json({ error: "Your message is too long. Please shorten it." }, 413);
-  const googleResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
-      generationConfig: { temperature: 0.6, maxOutputTokens: 1800 }
-    })
+  const requestBody = JSON.stringify({
+    ...(systemInstruction ? { systemInstruction: { parts: [{ text: systemInstruction }] } } : {}),
+    contents: [{ role: "user", parts: [{ text: prompt }] }],
+    generationConfig: { temperature: 0.6, maxOutputTokens: 1800 }
   });
-  const result = await googleResponse.json().catch(() => ({}));
-  if (!googleResponse.ok) return json({ error: "Gemini could not complete the request. Check the API key and quota settings." }, 502);
-  const answer = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
-  if (!answer) return json({ error: "Gemini returned an empty response. Please try again." }, 502);
-  return json({ text: answer });
+  const apiUrl = (model) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+  const headers = { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY };
+  const primaryModel = "gemini-3.5-flash-lite";
+  const fallbackModel = "gemini-3.8-flash";
+  const temporaryFailureStatuses = new Set([408, 429, 500, 502, 503, 504]);
+
+  let googleResponse;
+  let result = {};
+  let shouldFallback = false;
+  try {
+    googleResponse = await fetch(apiUrl(primaryModel), {
+      method: "POST",
+      headers,
+      body: requestBody
+    });
+    result = await googleResponse.json().catch(() => ({}));
+    shouldFallback = !googleResponse.ok && temporaryFailureStatuses.has(googleResponse.status);
+  } catch (error) {
+    shouldFallback = true;
+  }
+
+  let answer = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
+  if (googleResponse?.ok && answer) return json({ text: answer });
+
+  // Use the stronger model only when Flash-Lite is temporarily unavailable or returns no usable answer.
+  if (!googleResponse || shouldFallback || (googleResponse.ok && !answer)) {
+    console.warn("Gemini primary model unavailable; trying fallback model.", {
+      primaryModel,
+      status: googleResponse?.status || "network_error"
+    });
+    try {
+      const fallbackResponse = await fetch(apiUrl(fallbackModel), {
+        method: "POST",
+        headers,
+        body: requestBody
+      });
+      const fallbackResult = await fallbackResponse.json().catch(() => ({}));
+      if (fallbackResponse.ok) {
+        answer = (fallbackResult?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
+        if (answer) return json({ text: answer });
+      }
+    } catch (error) {
+      console.error("Gemini fallback model request failed.");
+    }
+    return json({ error: "The AI teacher is temporarily unavailable. Please try again shortly." }, 502);
+  }
+
+  return json({ error: "Gemini could not complete the request. Please check the API key and quota settings." }, 502);
 }
 
 
