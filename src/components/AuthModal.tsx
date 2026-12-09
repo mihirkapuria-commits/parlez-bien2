@@ -20,6 +20,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onRegisterSuccess
 }) => {
   const [mode, setMode] = useState<'login' | 'register' | 'forgot'>(initialMode);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setMode(initialMode);
+      setError('');
+    }
+  }, [isOpen, initialMode]);
   
   // Form states
   const [email, setEmail] = useState('');
