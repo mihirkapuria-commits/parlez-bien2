@@ -41,7 +41,7 @@ export const LandingHomepage: React.FC<LandingHomepageProps> = ({
                 onClick={() => onOpenAuth('register')}
                 className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-base shadow-xl shadow-indigo-600/30 transition-all transform hover:-translate-y-0.5 flex items-center justify-center space-x-3"
               >
-                <span>Start 5-Minute Free Trial</span>
+                <span>Start Free Learning</span>
                 <ArrowRight className="w-5 h-5" />
               </button>
 
