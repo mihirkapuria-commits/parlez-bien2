@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Users, CreditCard, Clock3, RefreshCw, X, BookOpen, Bot, Settings, FileText } from 'lucide-react';
 import { User, AdminSettings } from '../types';
+import { askGemini } from '../utils/geminiClient';
 
 interface AdminDashboardProps {
   isOpen: boolean;
@@ -12,7 +13,7 @@ type Overview = { totalStudents: number; paidStudents: number; activeTrials: num
 type AdminActivity = { id: string; actor_email: string; action: string; target_email: string | null; details: string | null; created_at: number };
 
 export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose }) => {
-  const [tab, setTab] = useState<'overview'|'students'|'courses'|'ai'|'settings'>('overview');
+  const [tab, setTab] = useState<'overview'|'students'|'courses'|'ai'|'settings'|'activity'>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [students, setStudents] = useState<User[]>([]);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
@@ -21,6 +22,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   const [secondAdminPassword, setSecondAdminPassword] = useState('');
   const [passwordMessage, setPasswordMessage] = useState('');
   const [savingPassword, setSavingPassword] = useState(false);
+  const [geminiTesting, setGeminiTesting] = useState(false);
+  const [geminiTestResult, setGeminiTestResult] = useState('');
 
   const loadData = async () => {
     setLoading(true); setError('');
@@ -53,6 +56,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   };
 
   useEffect(() => { if (isOpen) loadData(); }, [isOpen]);
+
+  const testGeminiConnection = async () => {
+    setGeminiTesting(true);
+    setGeminiTestResult('');
+    setError('');
+    try {
+      const result = await askGemini(
+        'Reply with exactly: ParlezBien Gemini connection is working.',
+        'You are a connection test. Follow the user request exactly and do not add anything else.'
+      );
+      setGeminiTestResult(result);
+    } catch (e) {
+      setGeminiTestResult(e instanceof Error ? e.message : 'Gemini connection test failed.');
+    } finally {
+      setGeminiTesting(false);
+    }
+  };
 
   const saveSecondAdminPassword = async () => {
     setError(''); setPasswordMessage('');
@@ -98,7 +118,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       </div><p className="text-xs text-slate-500 mt-4">These figures are retrieved from D1. No demonstration figures are used.</p></section>}
       {tab==='students' && <section><h2 className="text-2xl font-bold mb-5">Student directory</h2><div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Name','Email','Learning goal','Level','Account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-3 font-medium">{s.name}</td><td className="p-3 text-slate-300">{s.email}</td><td className="p-3">{s.objective.replace('_',' ').toUpperCase()}</td><td className="p-3">{s.proficiency}</td><td className="p-3">{s.subscription.active?'Paid':s.subscription.trialActive?'Trial':'Expired / free'}</td></tr>)}</tbody></table>{!loading && students.length===0 && <p className="p-5 text-slate-400">No student accounts have been registered yet.</p>}</div></section>}
       {tab==='courses' && <section><h2 className="text-2xl font-bold mb-3">Course and lesson structure</h2><p className="text-slate-400 mb-5">The student pathway is organised by CEFR level, with a separate exam-preparation route.</p><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{['A1 — Beginner','A2 — Elementary','B1 — Intermediate','B2 — Upper intermediate','C1 — Advanced','C2 — Proficiency','TEF Canada preparation','TCF Canada preparation'].map(x=><div key={x} className="p-4 rounded-xl bg-slate-900 border border-slate-800"><BookOpen className="text-indigo-300 mb-2"/><p className="font-semibold">{x}</p><p className="text-xs text-slate-500 mt-1">Curriculum structure ready for lesson authoring</p></div>)}</div></section>}
-      {tab==='ai' && <section><h2 className="text-2xl font-bold mb-3">Gemini AI</h2><p className="text-slate-300">AI teacher connection uses the secure Worker endpoint. API key status is not displayed in the browser.</p><p className="text-sm text-amber-300 mt-3">To activate Gemini, add GEMINI_API_KEY under Worker Settings → Variables and Secrets → Secrets.</p></section>}
+      {tab==='ai' && <section><h2 className="text-2xl font-bold mb-3">Gemini AI</h2><p className="text-slate-300">Gemini requests are sent through the secure Cloudflare Worker. The API key is never sent to the browser.</p><p className="text-sm text-slate-400 mt-2">Model: Gemini 2.5 Flash</p><div className="mt-5 flex flex-wrap items-center gap-3"><button onClick={testGeminiConnection} disabled={geminiTesting} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{geminiTesting ? 'Testing Gemini…' : 'Test Gemini Connection'}</button>{geminiTestResult && <p className="text-sm text-slate-200">{geminiTestResult}</p>}</div><p className="text-xs text-slate-500 mt-4">If the test reports that Gemini is not configured, add GEMINI_API_KEY under Cloudflare Worker → Settings → Variables and Secrets → Secrets.</p></section>}
       {tab==='activity' && <section><div className="flex items-center justify-between gap-3 mb-5"><div><h2 className="text-2xl font-bold">Administrator activity log</h2><p className="text-sm text-slate-400 mt-1">Login, logout and sensitive administrator actions. Times are shown in your browser's local time.</p></div><button onClick={loadActivity} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Refresh log</button></div>
         <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
       </section>}
