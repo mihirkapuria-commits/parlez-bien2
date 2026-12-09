@@ -117,25 +117,28 @@ async function googleAuthHandler(request, env, path) {
   }
   if (path === "/api/auth/google/start" && request.method === "GET") {
     const state = randomToken();
+    const nonce = randomToken();
     const params = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID,
       redirect_uri: redirectUri,
       response_type: "code",
       scope: "openid email profile",
       state,
+      nonce,
       prompt: "select_account"
     });
     return new Response(null, { status: 302, headers: {
       "Location": "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(),
-      "Set-Cookie": "pb_google_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600"
+      "Set-Cookie": "pb_google_state=" + state + "." + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600"
     }});
   }
   if (path === "/api/auth/google/callback" && request.method === "GET") {
     const state = url.searchParams.get("state") || "";
     const savedState = readCookie(request, "pb_google_state") || "";
+    const [savedStateValue, savedNonce] = savedState.split(".");
     const code = url.searchParams.get("code") || "";
     const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
-    if (!state || !savedState || state !== savedState || !code) {
+    if (!state || !savedStateValue || state !== savedStateValue || !savedNonce || !code) {
       return new Response("Google sign-in could not be verified. Please try again.", { status: 400, headers: { "Set-Cookie": clearState } });
     }
     const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
@@ -158,7 +161,7 @@ async function googleAuthHandler(request, env, path) {
     const nowSeconds = Math.floor(Date.now() / 1000);
     if (!verifyResponse.ok || claims.aud !== env.GOOGLE_CLIENT_ID ||
         !["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) ||
-        claims.email_verified !== "true" || Number(claims.exp) <= nowSeconds ||
+        claims.email_verified !== "true" || claims.nonce !== savedNonce || Number(claims.exp) <= nowSeconds ||
         !claims.email || !claims.sub) {
       return new Response("Google account verification failed. Please use a verified Google account.", { status: 403, headers: { "Set-Cookie": clearState } });
     }
@@ -168,6 +171,9 @@ async function googleAuthHandler(request, env, path) {
     const admins = ["mihirkapuria@gmail.com", "yashsamir.desai@skema.edu"];
     const isApprovedAdmin = admins.includes(email);
     const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
+    if (existing && !existing.is_active) {
+      return new Response("This account is currently disabled. Please contact the site administrator.", { status: 403, headers: { "Set-Cookie": clearState } });
+    }
     let userId;
     if (existing) {
       userId = existing.id;
@@ -191,7 +197,6 @@ async function googleAuthHandler(request, env, path) {
     const now = Date.now();
     await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
       .bind(await sha256(token), userId, now + SESSION_DAYS * 86400000, now).run();
-    const row = await env.DB.prepare("SELECT * FROM students WHERE id = ?").bind(userId).first();
     const headers = new Headers({ "Set-Cookie": cookieHeader(token, SESSION_DAYS * 86400), "Location": "https://parlezbien.com/?google_auth=success" });
     headers.append("Set-Cookie", clearState);
     return new Response(null, { status: 302, headers });
