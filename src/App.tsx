@@ -29,7 +29,7 @@ export default function App() {
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'include' })
       .then(response => response.json())
-      .then(data => { if (data.user) setCurrentUser(data.user as User); })
+      .then(data => { if (data.user) { setCurrentUser(data.user as User); setActiveModule('learning'); } })
       .catch(() => setCurrentUser(null))
       .finally(() => setSessionLoading(false));
   }, []);
