@@ -1,7 +1,11 @@
 import React from 'react';
 import { ShieldCheck, Mail, Phone, MapPin } from 'lucide-react';
 
-export const Footer: React.FC = () => {
+interface FooterProps {
+  onOpenPrivacy: () => void;
+}
+
+export const Footer: React.FC<FooterProps> = ({ onOpenPrivacy }) => {
   return (
     <footer className="bg-slate-950 text-slate-400 border-t border-slate-800">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -69,7 +73,12 @@ export const Footer: React.FC = () => {
         <div className="pt-8 border-t border-slate-900 flex flex-col md:flex-row items-center justify-between text-xs text-slate-500">
           <p>© {new Date().getFullYear()} ParlezBien.com. All rights reserved. Registered trademark.</p>
           <div className="flex space-x-6 mt-4 md:mt-0">
-            <a href="/assets/aistudio/Privacy-Policy-Parlezbien_8d49b258.pdf" target="_blank" rel="noopener noreferrer" className="hover:text-slate-400 transition-colors">Privacy Policy</a>
+            <button 
+              onClick={onOpenPrivacy}
+              className="hover:text-slate-400 transition-colors text-left"
+            >
+              Privacy Policy
+            </button>
             <a href="#terms" className="hover:text-slate-400 transition-colors">Terms & Conditions</a>
             <a href="#refund" className="hover:text-slate-400 transition-colors">Refund & Access Policy</a>
           </div>

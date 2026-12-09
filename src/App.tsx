@@ -20,6 +20,7 @@ import { MockExamsView } from './components/dashboard/MockExamsView';
 import { MyProgressView } from './components/dashboard/MyProgressView';
 import { ExploreFrenchView } from './components/dashboard/ExploreFrenchView';
 import { HistoryCultureView } from './components/dashboard/HistoryCultureView';
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
@@ -29,6 +30,7 @@ export default function App() {
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [adminDashboardOpen, setAdminDashboardOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
 
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(() => {
     const saved = localStorage.getItem('parlezbien_admin_settings');
@@ -143,7 +145,7 @@ export default function App() {
             />
           </main>
 
-          <Footer />
+          <Footer onOpenPrivacy={() => setPrivacyModalOpen(true)} />
         </>
       )}
 
@@ -179,6 +181,11 @@ export default function App() {
         onClose={() => setAdminDashboardOpen(false)}
         adminSettings={adminSettings}
         onUpdateSettings={handleUpdateAdminSettings}
+      />
+
+      <PrivacyPolicyModal
+        isOpen={privacyModalOpen}
+        onClose={() => setPrivacyModalOpen(false)}
       />
 
     </div>
