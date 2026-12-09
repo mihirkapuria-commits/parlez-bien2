@@ -48,6 +48,7 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
     { id: 'progress', label: getUIText(lang, 'myProgress') || 'My Progress', icon: TrendingUp },
     { id: 'explore', label: getUIText(lang, 'exploreFrench') || 'Explore French', icon: Compass },
     { id: 'culture', label: getUIText(lang, 'historyCulture') || 'History & Culture', icon: Landmark },
+    ...(currentUser.role === 'admin' ? [{ id: 'admin', label: 'Admin Dashboard', icon: Shield }] : []),
   ];
 
   return (
