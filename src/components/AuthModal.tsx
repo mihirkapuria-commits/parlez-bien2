@@ -38,76 +38,36 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [objective, setObjective] = useState<LearningObjective>('tef_canada');
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!isOpen) return null;
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setIsSubmitting(true);
 
-    if (email === 'admin@parlezbien.com' && password === 'admin123') {
-      const adminUser: User = {
-        id: 'usr-admin',
-        name: 'Dr. Hélène Laurent',
-        email: 'admin@parlezbien.com',
-        phone: '+91 91111 22222',
-        explanationLanguage: 'English',
-        objective: 'general',
-        proficiency: 'C2',
-        role: 'admin',
-        subscription: {
-          active: true,
-          expiryDate: '2035-12-08',
-          plan: 'Administrator Full Access',
-          trialActive: false,
-          trialStartedAt: 0,
-          trialDurationMinutes: 5
-        },
-        streak: 365,
-        xp: 99999,
-        createdAt: '2025-01-01'
-      };
-      onLoginSuccess(adminUser);
-      localStorage.setItem('parlezbien_current_user', JSON.stringify(adminUser));
+    try {
+      const response = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email: email.trim(), password })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to sign in. Please check your details.');
+      }
+      if (!data.user) {
+        throw new Error('Sign-in succeeded but no user profile was returned. Please try again.');
+      }
+      onLoginSuccess(data.user as User);
       onClose();
-      return;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
+    } finally {
+      setIsSubmitting(false);
     }
-
-    const storedUsersStr = localStorage.getItem('parlezbien_users');
-    const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-    const found = users.find(u => u.email.toLowerCase() === email.toLowerCase());
-
-    if (found) {
-      onLoginSuccess(found);
-      localStorage.setItem('parlezbien_current_user', JSON.stringify(found));
-      onClose();
-      return;
-    }
-
-    const loggedUser: User = {
-      id: 'usr-' + Date.now(),
-      name: email.split('@')[0],
-      email,
-      phone: '+91 98765 43210',
-      explanationLanguage: 'English',
-      objective: 'tef_canada',
-      proficiency: 'B1',
-      role: 'student',
-      subscription: {
-        active: true,
-        expiryDate: '2029-12-08',
-        plan: 'ParlezBien 3-Year Immersion',
-        trialActive: false,
-        trialStartedAt: 0,
-        trialDurationMinutes: 5
-      },
-      streak: 14,
-      xp: 2850,
-      createdAt: '2026-11-01'
-    };
-    onLoginSuccess(loggedUser);
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(loggedUser));
-    onClose();
   };
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -122,37 +82,35 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
 
-    const newUser: User = {
-      id: 'usr-' + Date.now(),
-      name,
-      email,
-      phone,
-      password,
-      explanationLanguage,
-      objective,
-      proficiency: 'A1',
-      role: 'student',
-      subscription: {
-        active: false,
-        expiryDate: '',
-        plan: 'Free Trial',
-        trialActive: true,
-        trialStartedAt: Date.now(),
-        trialDurationMinutes: 5
-      },
-      streak: 1,
-      xp: 100,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-
-    const storedUsersStr = localStorage.getItem('parlezbien_users');
-    const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-    users.push(newUser);
-    localStorage.setItem('parlezbien_users', JSON.stringify(users));
-    localStorage.setItem('parlezbien_current_user', JSON.stringify(newUser));
-
-    onRegisterSuccess(newUser);
-    onClose();
+    setIsSubmitting(true);
+    try {
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          password,
+          explanationLanguage,
+          objective
+        })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.error || 'Unable to create your account. Please try again.');
+      }
+      if (!data.user) {
+        throw new Error('Registration succeeded but no user profile was returned. Please try again.');
+      }
+      onRegisterSuccess(data.user as User);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to create your account. Please try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const startGoogleSignIn = () => {
@@ -259,9 +217,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-2"
+              disabled={isSubmitting}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-2 disabled:opacity-60"
             >
-              Sign In to Dashboard
+              {isSubmitting ? 'Signing in…' : 'Sign In to Dashboard'}
             </button>
 
             <div className="text-center pt-4 border-t border-slate-800 text-xs text-slate-400">
@@ -394,9 +353,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-3"
+              disabled={isSubmitting}
+              className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-3 disabled:opacity-60"
             >
-              Create Account & Start Free Learning
+              {isSubmitting ? 'Creating account…' : 'Create Account & Start Free Learning'}
             </button>
 
             <div className="text-center pt-3 border-t border-slate-800 text-xs text-slate-400">
