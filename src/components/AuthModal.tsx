@@ -216,10 +216,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* REGISTER FORM */}
         {mode === 'register' && (
           <form onSubmit={handleRegister} className="space-y-4">
-            <button type="button" onClick={startGoogleSignIn} className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-3">
-              <span className="font-black text-lg">G</span> Sign up with Google
-            </button>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500"><span className="h-px flex-1 bg-slate-700"/><span>OR REGISTER WITH EMAIL</span><span className="h-px flex-1 bg-slate-700"/></div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Full Name</label>
               <div className="relative">
