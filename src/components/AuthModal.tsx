@@ -261,6 +261,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   className="w-full pl-10 pr-4 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white text-sm focus:outline-none focus:border-indigo-500"
                 />
               </div>
+              <p className="text-[11px] text-indigo-300 mt-1 font-medium">Password must be 8 characters long</p>
             </div>
 
             <div>
