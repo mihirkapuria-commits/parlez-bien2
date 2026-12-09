@@ -24,6 +24,17 @@ import { HistoryCultureView } from './components/dashboard/HistoryCultureView';
 export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
+  const [activeModule, setActiveModule] = useState<string>('homepage');
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+  const [adminDashboardOpen, setAdminDashboardOpen] = useState(false);
+
+  const [adminSettings, setAdminSettings] = useState<AdminSettings>(() => {
+    const saved = localStorage.getItem('parlezbien_admin_settings');
+    return saved ? JSON.parse(saved) : INITIAL_ADMIN_SETTINGS;
+  });
+
   // Restore the signed-in account from the secure HttpOnly session cookie.
   useEffect(() => {
     fetch('/api/auth/me', { credentials: 'include' })
@@ -38,17 +49,6 @@ export default function App() {
         // A visitor without a valid session remains on the homepage.
       });
   }, []);
-
-  const [activeModule, setActiveModule] = useState<string>('homepage');
-  const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
-  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
-  const [adminDashboardOpen, setAdminDashboardOpen] = useState(false);
-
-  const [adminSettings, setAdminSettings] = useState<AdminSettings>(() => {
-    const saved = localStorage.getItem('parlezbien_admin_settings');
-    return saved ? JSON.parse(saved) : INITIAL_ADMIN_SETTINGS;
-  });
 
   // Free trial timer check
   useEffect(() => {
