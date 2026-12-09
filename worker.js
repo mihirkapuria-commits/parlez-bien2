@@ -262,7 +262,11 @@ export default {
         return json({ status: "error", database: "unavailable" }, 500);
       }
     }
-    if (url.pathname === "/api/gemini") {\n      try { return await geminiHandler(request, env); }\n      catch (error) { return json({ error: "Gemini service is temporarily unavailable." }, 502); }\n    }\n    if (url.pathname.startsWith("/api/admin/")) {
+    if (url.pathname === "/api/gemini") {
+      try { return await geminiHandler(request, env); }
+      catch (error) { return json({ error: "Gemini service is temporarily unavailable." }, 502); }
+    }
+    if (url.pathname.startsWith("/api/admin/")) {
       try { return await adminHandler(request, env, url.pathname); }
       catch (error) { return json({ error: "Unable to load administrator data." }, 500); }
     }
