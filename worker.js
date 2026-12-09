@@ -125,9 +125,10 @@ async function googleAuthHandler(request, env, path) {
       state,
       prompt: "select_account"
     });
-    return Response.redirect("https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(), 302, {
+    return new Response(null, { status: 302, headers: {
+      "Location": "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString(),
       "Set-Cookie": "pb_google_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600"
-    });
+    }});
   }
   if (path === "/api/auth/google/callback" && request.method === "GET") {
     const state = url.searchParams.get("state") || "";
