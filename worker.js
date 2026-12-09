@@ -341,6 +341,34 @@ async function adminHandler(request, env, path) {
     .bind(await sha256(token), now).first();
   if (!admin || admin.role !== "admin") return json({ error: "Administrator access is required." }, 403);
 
+  if (path === "/api/admin/second-admin-password" && request.method === "POST") {
+    if (String(admin.email).toLowerCase() !== "mihirkapuria@gmail.com") {
+      return json({ error: "Only the primary administrator can manage the second administrator password." }, 403);
+    }
+    const body = await request.json().catch(() => null);
+    const password = String(body?.password || "");
+    if (password.length < 8 || password.length > 128) {
+      return json({ error: "Password must contain at least 8 characters." }, 400);
+    }
+    const email = "yashsamir.desai@skema.edu";
+    const name = "Second Administrator";
+    const existing = await env.DB.prepare("SELECT id FROM students WHERE email = ?").bind(email).first();
+    const userId = existing?.id || crypto.randomUUID();
+    const salt = randomToken().slice(0, 32);
+    const passwordHash = await hashPassword(password, salt);
+    if (existing) {
+      await env.DB.prepare("UPDATE students SET name = ?, password_hash = ?, password_salt = ?, role = 'admin', is_active = 1 WHERE id = ?")
+        .bind(name, passwordHash, salt, userId).run();
+      await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(userId).run();
+    } else {
+      await env.DB.prepare(`INSERT INTO students
+        (id, name, email, phone, password_hash, password_salt, explanation_language, objective, proficiency, role, created_at, trial_started_at, trial_duration_minutes, trial_used, is_active)
+        VALUES (?, ?, ?, '', ?, ?, 'English', 'general', 'A1', 'admin', ?, NULL, ?, 0, 1)`)
+        .bind(userId, name, email, passwordHash, salt, now, DEFAULT_TRIAL_MINUTES).run();
+    }
+    return json({ ok: true, email });
+  }
+
   if (path === "/api/admin/overview" && request.method === "GET") {
     const counts = await env.DB.prepare(`SELECT
       COUNT(*) AS total_students,
