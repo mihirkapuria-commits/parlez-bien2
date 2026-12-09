@@ -36,19 +36,32 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setInput('');
     setLoading(true);
 
-    const systemInstruction = `You are an expert, encouraging French tutor at ParlezBien.com. Explain French vocabulary, grammar, and corrections to an Indian student whose preferred explanation language is ${currentUser.explanationLanguage}. Keep your responses structured with French sentence, translation, and grammatical explanation in ${currentUser.explanationLanguage}.`;
+    const systemInstruction = `You are ParlezBien's expert, patient French tutor. The learner's current CEFR level is ${currentUser.proficiency || 'A1'}. Their learning objective is ${currentUser.objective || 'general French learning'}. Explain concepts in ${currentUser.explanationLanguage}. Teach French accurately and progressively at the learner's level. When correcting French, show: (1) the original sentence, (2) the corrected sentence, (3) a clear explanation in ${currentUser.explanationLanguage}, and (4) one short practice example. Use simple language for beginners. For TEF Canada or TCF Canada learners, explain exam-relevant usage without inventing official scores. Be encouraging, concise, and never pretend that a learner has spoken or written something they have not provided.`;
 
-    const aiResponseText = await askGemini(userMsgText, systemInstruction);
+    try {
+      const recentConversation = [...messages.slice(-8), userMsg]
+        .map(message => `${message.sender === 'user' ? 'Student' : 'Teacher'}: ${message.text}`)
+        .join('\\n\\n');
+      const aiResponseText = await askGemini(recentConversation, systemInstruction);
 
-    const teacherMsg: ChatMessage = {
-      id: 'tch-' + Date.now(),
-      sender: 'teacher',
-      text: aiResponseText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setMessages(prev => [...prev, teacherMsg]);
-    setLoading(false);
+      const teacherMsg: ChatMessage = {
+        id: 'tch-' + Date.now(),
+        sender: 'teacher',
+        text: aiResponseText,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      };
+      setMessages(prev => [...prev, teacherMsg]);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Gemini could not answer. Please try again.';
+      setMessages(prev => [...prev, {
+        id: 'err-' + Date.now(),
+        sender: 'teacher',
+        text: `I could not connect to the AI teacher: ${message}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      }]);
+    } finally {
+      setLoading(false);
+    }
   };
 
   const speakText = (text: string) => {
