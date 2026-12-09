@@ -44,34 +44,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-
-    if (email === 'admin@parlezbien.com' && password === 'admin123') {
-      const adminUser: User = {
-        id: 'usr-admin',
-        name: 'Dr. Hélène Laurent',
-        email: 'admin@parlezbien.com',
-        phone: '+91 91111 22222',
-        explanationLanguage: 'English',
-        objective: 'general',
-        proficiency: 'C2',
-        role: 'admin',
-        subscription: {
-          active: true,
-          expiryDate: '2035-12-08',
-          plan: 'Administrator Full Access',
-          trialActive: false,
-          trialStartedAt: 0,
-          trialDurationMinutes: 5
-        },
-        streak: 365,
-        xp: 99999,
-        createdAt: '2025-01-01'
-      };
-      onLoginSuccess(adminUser);
-      onClose();
-      return;
-    }
-
     try {
       const response = await fetch('/api/auth/login', {
         method: 'POST',
@@ -79,46 +51,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         credentials: 'include',
         body: JSON.stringify({ email, password })
       });
-      const text = await response.text();
-      const data = text ? JSON.parse(text) : {};
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Unable to sign in.');
       onLoginSuccess(data.user as User);
       onClose();
     } catch (err) {
-      // Fallback to localStorage users
-      const storedUsersStr = localStorage.getItem('parlezbien_users');
-      const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-      const found = users.find(u => u.email === email && u.password === password);
-      if (found) {
-        onLoginSuccess(found);
-        onClose();
-      } else if (email === 'aarav@example.com' || email === 'student@parlezbien.com' || email) {
-        const studentUser: User = {
-          id: 'usr-' + Date.now(),
-          name: name || email.split('@')[0],
-          email: email,
-          phone: '+91 98765 43210',
-          explanationLanguage: 'Hindi',
-          objective: 'tef_canada',
-          proficiency: 'B1',
-          role: 'student',
-          subscription: {
-            active: true,
-            expiryDate: '2029-12-08',
-            plan: 'ParlezBien 3-Year Immersion',
-            trialActive: false,
-            trialStartedAt: 0,
-            trialDurationMinutes: 5
-          },
-          streak: 14,
-          xp: 2850,
-          createdAt: '2026-11-01'
-        };
-        onLoginSuccess(studentUser);
-        onClose();
-      } else {
-        setError('Invalid email or password. Try aarav@example.com or admin@parlezbien.com / admin123.');
-      }
+      setError(err instanceof Error ? err.message : 'Unable to sign in. Please try again.');
     }
   };
 
@@ -133,30 +71,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('The passwords do not match. Please check both fields.');
       return;
     }
-
-    const newUser: User = {
-      id: 'usr-' + Date.now(),
-      name,
-      email,
-      phone,
-      password,
-      explanationLanguage,
-      objective,
-      proficiency: 'A1',
-      role: 'student',
-      subscription: {
-        active: false,
-        expiryDate: '',
-        plan: 'Free Trial',
-        trialActive: true,
-        trialStartedAt: Date.now(),
-        trialDurationMinutes: 5
-      },
-      streak: 1,
-      xp: 100,
-      createdAt: new Date().toISOString().split('T')[0]
-    };
-
     try {
       const response = await fetch('/api/auth/register', {
         method: 'POST',
@@ -164,22 +78,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         credentials: 'include',
         body: JSON.stringify({ name, email, phone, password, explanationLanguage, objective })
       });
-      const text = await response.text();
-      const data = text ? JSON.parse(text) : {};
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Unable to create account.');
       onRegisterSuccess(data.user as User);
       onClose();
     } catch (err) {
-      // Fallback to localStorage registration
-      const storedUsersStr = localStorage.getItem('parlezbien_users');
-      const users: User[] = storedUsersStr ? JSON.parse(storedUsersStr) : [];
-      users.push(newUser);
-      localStorage.setItem('parlezbien_users', JSON.stringify(users));
-      localStorage.setItem('parlezbien_current_user', JSON.stringify(newUser));
-
-      onRegisterSuccess(newUser);
-      onClose();
+      setError(err instanceof Error ? err.message : 'Unable to create account. Please try again.');
     }
+  };
+
+  const startGoogleSignIn = () => {
+    window.location.assign('/api/auth/google/start');
   };
 
   const handleForgot = (e: React.FormEvent) => {
@@ -240,6 +149,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* LOGIN FORM */}
         {mode === 'login' && (
           <form onSubmit={handleLogin} className="space-y-4">
+            <button type="button" onClick={startGoogleSignIn} className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-3">
+              <span className="font-black text-lg">G</span> Continue with Google
+            </button>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500"><span className="h-px flex-1 bg-slate-700"/><span>OR USE EMAIL</span><span className="h-px flex-1 bg-slate-700"/></div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">Email Address</label>
               <div className="relative">
@@ -303,6 +216,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         {/* REGISTER FORM */}
         {mode === 'register' && (
           <form onSubmit={handleRegister} className="space-y-4">
+            <button type="button" onClick={startGoogleSignIn} className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-semibold text-sm flex items-center justify-center gap-3">
+              <span className="font-black text-lg">G</span> Sign up with Google
+            </button>
+            <div className="flex items-center gap-3 text-[11px] text-slate-500"><span className="h-px flex-1 bg-slate-700"/><span>OR REGISTER WITH EMAIL</span><span className="h-px flex-1 bg-slate-700"/></div>
             <div>
               <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1">Full Name</label>
               <div className="relative">
