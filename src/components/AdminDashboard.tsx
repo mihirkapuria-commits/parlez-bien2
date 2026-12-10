@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Users, CreditCard, Clock3, RefreshCw, X, BookOpen, Bot, Settings, FileText, Trash2 } from 'lucide-react';
-import { User, AdminSettings } from '../types';
+import { User, AdminSettings, BillingIntervalUnit } from '../types';
 import { askGemini } from '../utils/geminiClient';
 
 interface AdminDashboardProps {
@@ -35,7 +35,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose,
   const [trialMessage, setTrialMessage] = useState('');
   const [coursePriceValue, setCoursePriceValue] = useState(String(adminSettings.coursePrice));
   const [gstRateValue, setGstRateValue] = useState(String(adminSettings.gstRate));
-  const [renewalPriceValue, setRenewalPriceValue] = useState(String(adminSettings.renewalPrice));
+  const [billingIntervalUnit, setBillingIntervalUnit] = useState<BillingIntervalUnit>(adminSettings.billingIntervalUnit);
+  const [billingIntervalCountValue, setBillingIntervalCountValue] = useState(String(adminSettings.billingIntervalCount));
+  const [billingCustomDaysValue, setBillingCustomDaysValue] = useState(String(adminSettings.billingCustomDays));
   const [savingPricing, setSavingPricing] = useState(false);
   const [pricingMessage, setPricingMessage] = useState('');
 
@@ -149,8 +151,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose,
         if (!r.ok) throw new Error(data.error || 'Could not load pricing settings.');
         setCoursePriceValue(String(data.coursePrice));
         setGstRateValue(String(data.gstRate));
-        setRenewalPriceValue(String(data.renewalPrice));
-        onUpdateSettings({ ...adminSettings, coursePrice: Number(data.coursePrice), gstRate: Number(data.gstRate), renewalPrice: Number(data.renewalPrice) });
+        setBillingIntervalUnit(data.billingIntervalUnit || 'year');
+        setBillingIntervalCountValue(String(data.billingIntervalCount || 1));
+        setBillingCustomDaysValue(String(data.billingCustomDays || 30));
+        onUpdateSettings({
+          ...adminSettings,
+          coursePrice: Number(data.coursePrice),
+          gstRate: Number(data.gstRate),
+          renewalPrice: Number(data.coursePrice),
+          billingIntervalUnit: data.billingIntervalUnit || 'year',
+          billingIntervalCount: Number(data.billingIntervalCount || 1),
+          billingCustomDays: Number(data.billingCustomDays || 30)
+        });
       }).catch(e => setError(e instanceof Error ? e.message : 'Could not load pricing settings.'));
     }
   }, [isOpen, isPrimaryAdmin]);
@@ -176,22 +188,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose,
     setError(''); setPricingMessage('');
     const coursePrice = Number(coursePriceValue);
     const gstRate = Number(gstRateValue);
-    const renewalPrice = Number(renewalPriceValue);
+    const billingIntervalCount = Number(billingIntervalCountValue);
+    const billingCustomDays = Number(billingCustomDaysValue);
     if (!Number.isSafeInteger(coursePrice) || coursePrice < 0 || coursePrice > 10000000 ||
         !Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100 ||
-        !Number.isSafeInteger(renewalPrice) || renewalPrice < 0 || renewalPrice > 10000000) {
-      setError('Enter valid whole-rupee prices and a GST rate between 0% and 100%.');
+        !Number.isSafeInteger(billingIntervalCount) || billingIntervalCount < 1 || billingIntervalCount > 120 ||
+        !Number.isSafeInteger(billingCustomDays) || billingCustomDays < 1 || billingCustomDays > 3650) {
+      setError('Enter a valid price, billing period and GST rate.');
       return;
     }
     setSavingPricing(true);
     try {
       const response = await fetch('/api/admin/pricing-settings', {
         method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ coursePrice, gstRate, renewalPrice })
+        body: JSON.stringify({ coursePrice, gstRate, billingIntervalUnit, billingIntervalCount, billingCustomDays })
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(data.error || 'Could not save pricing settings.');
-      onUpdateSettings({ ...adminSettings, coursePrice, gstRate, renewalPrice });
+      onUpdateSettings({
+        ...adminSettings,
+        coursePrice,
+        gstRate,
+        renewalPrice: coursePrice,
+        billingIntervalUnit,
+        billingIntervalCount,
+        billingCustomDays
+      });
       setPricingMessage('Prices saved securely to the database. Students will see the updated prices.');
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to save pricing settings.');
@@ -264,15 +286,29 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose,
       </section>}
       {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
         {isPrimaryAdmin && <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-indigo-700/60 mb-5">
-          <h3 className="text-lg font-semibold mb-2">Pricing controls — Primary Admin only</h3>
-          <p className="text-sm text-slate-400 mb-4">All student-facing prices are controlled here and saved in the database. The secondary administrator cannot view or change these settings.</p>
-          <label className="block text-xs font-semibold text-slate-300 mb-2">Course price (₹, whole rupees)</label>
+          <h3 className="text-lg font-semibold mb-2">Subscription pricing — Primary Admin only</h3>
+          <p className="text-sm text-slate-400 mb-4">Set the price and billing period for the Unlimited Practice plan. The same price and period apply at renewal. These settings are saved in D1 and used on the student checkout. The secondary administrator cannot view or change them.</p>
+          <div className="mb-4 rounded-xl border border-emerald-800 bg-emerald-950/30 p-3">
+            <p className="text-sm font-semibold text-emerald-200">Plan: Unlimited Practice</p>
+            <p className="text-xs text-emerald-100/70 mt-1">Unlimited AI teacher conversations, lessons and practice during the paid subscription period.</p>
+          </div>
+          <label className="block text-xs font-semibold text-slate-300 mb-2">Subscription price (₹, whole rupees)</label>
           <input type="number" min="0" max="10000000" step="1" value={coursePriceValue} onChange={e=>setCoursePriceValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          <label className="block text-xs font-semibold text-slate-300 mb-2">Billing period</label>
+          <select value={billingIntervalUnit} onChange={e=>setBillingIntervalUnit(e.target.value as BillingIntervalUnit)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3">
+            <option value="hour">Per hour</option><option value="day">Per day</option><option value="week">Per week</option><option value="month">Per month</option><option value="quarter">Per quarter (3 months)</option><option value="year">Per year</option><option value="custom">Other / custom duration</option>
+          </select>
+          {billingIntervalUnit === 'custom' ? <>
+            <label className="block text-xs font-semibold text-slate-300 mb-2">Custom duration (number of days)</label>
+            <input type="number" min="1" max="3650" step="1" value={billingCustomDaysValue} onChange={e=>setBillingCustomDaysValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          </> : <>
+            <label className="block text-xs font-semibold text-slate-300 mb-2">Number of periods (e.g. 3 months or 2 years)</label>
+            <input type="number" min="1" max="120" step="1" value={billingIntervalCountValue} onChange={e=>setBillingIntervalCountValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          </>}
           <label className="block text-xs font-semibold text-slate-300 mb-2">GST rate (%)</label>
           <input type="number" min="0" max="100" step="0.01" value={gstRateValue} onChange={e=>setGstRateValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
-          <label className="block text-xs font-semibold text-slate-300 mb-2">Renewal price (₹, whole rupees)</label>
-          <input type="number" min="0" max="10000000" step="1" value={renewalPriceValue} onChange={e=>setRenewalPriceValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
-          <button onClick={savePricingSettings} disabled={savingPricing} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingPricing ? 'Saving prices…' : 'Save pricing settings'}</button>
+          <p className="text-xs text-slate-400 mb-3">The renewal price will automatically match this subscription price. No separate renewal price is needed.</p>
+          <button onClick={savePricingSettings} disabled={savingPricing} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingPricing ? 'Saving prices…' : 'Save subscription pricing'}</button>
           {pricingMessage && <p className="text-sm text-emerald-300 mt-3">{pricingMessage}</p>}
         </div>}
         <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800 mb-5">
