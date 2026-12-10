@@ -242,7 +242,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
             <h3 className="text-2xl font-bold text-white">Payment Successful!</h3>
             <p className="text-slate-300 text-sm max-w-sm mx-auto">
-              Your Unlimited Practice subscription has been activated for ${periodLabel}. Enjoy unlimited learning!
+              Your Unlimited Practice subscription has been activated for {periodLabel}. Enjoy unlimited learning!
             </p>
           </div>
         )}
