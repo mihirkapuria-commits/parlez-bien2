@@ -89,6 +89,13 @@ function bytesToHex(bytes) {
   return Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
 }
 
+function bytesToBase64Url(bytes) {
+  const data = new Uint8Array(bytes);
+  let binary = "";
+  for (const byte of data) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+}
+
 function randomToken() {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
@@ -162,7 +169,7 @@ async function googleAuthHandler(request, env, path) {
     const state = randomToken();
     const nonce = randomToken();
     const verifier = randomToken() + randomToken();
-    const challenge = bytesToHex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+    const challenge = bytesToBase64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
     const params = new URLSearchParams({
       client_id: env.GOOGLE_CLIENT_ID,
       redirect_uri: redirectUri,
