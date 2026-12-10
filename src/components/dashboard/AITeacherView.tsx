@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User, ChatMessage } from '../../types';
 import { askGemini } from '../../utils/geminiClient';
 import { Send, Mic, Volume2, Sparkles, User as UserIcon, Bot, RefreshCw } from 'lucide-react';
@@ -19,6 +19,11 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [mode, setMode] = useState<'text' | 'voice'>('text');
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const trialEnd = currentUser.subscription.trialStartedAt + currentUser.subscription.trialDurationMinutes * 60000;
+  const remaining = Math.max(0, trialEnd - now);
+  const trialClock = `${String(Math.floor(remaining / 3600000)).padStart(2,'0')}:${String(Math.floor((remaining % 3600000) / 60000)).padStart(2,'0')}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2,'0')}`;
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,6 +94,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
               </span>
             </h1>
             <p className="text-xs text-slate-400">Ask questions, correct grammar, and practise conversation for TEF/TCF Canada</p>
+            {currentUser.role !== 'admin' && currentUser.subscription.trialActive && <p className="text-xs text-amber-300 mt-1">Free trial time remaining: <span className="font-bold tabular-nums">{trialClock}</span></p>}
           </div>
         </div>
 

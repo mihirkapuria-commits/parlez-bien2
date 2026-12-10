@@ -223,6 +223,9 @@ async function googleAuthHandler(request, env, path) {
     const name = String(claims.name || email.split("@")[0]).slice(0, 120);
     const admins = ["mihirkapuria@gmail.com"];
     const isApprovedAdmin = admins.includes(email);
+    if (!isApprovedAdmin) {
+      return new Response("Google sign-in is reserved for the primary administrator. Students must use email and password.", { status: 403, headers: clearHeaders });
+    }
     const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
     if (existing && !existing.is_active) {
       return new Response("This account is currently disabled. Please contact the site administrator.", { status: 403, headers: { "Set-Cookie": clearState } });
@@ -240,7 +243,7 @@ async function googleAuthHandler(request, env, path) {
       const salt = randomToken().slice(0, 32);
       const unusablePasswordHash = await hashPassword(randomToken(), salt);
       const setting = await env.DB.prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'trial_duration_minutes'").first();
-      const trialMinutes = Math.max(1, Math.min(60, Number(setting?.setting_value || DEFAULT_TRIAL_MINUTES)));
+      const trialMinutes = Math.max(1, Math.min(525600, Number(setting?.setting_value || DEFAULT_TRIAL_MINUTES)));
       await env.DB.prepare(`INSERT INTO students
         (id, name, email, phone, password_hash, password_salt, explanation_language, objective, proficiency, role, created_at, trial_started_at, trial_duration_minutes, trial_used)
         VALUES (?, ?, ?, '', ?, ?, 'English', 'general', 'A1', ?, ?, ?, ?, 1)`)
@@ -463,6 +466,23 @@ async function adminHandler(request, env, path) {
     }
     await recordAdminActivity(env.DB, admin.email, "second_admin_password_set", email);
     return json({ ok: true, email });
+  }
+
+  if (path === "/api/admin/trial-settings" && request.method === "GET") {
+    const row = await env.DB.prepare("SELECT setting_value FROM app_settings WHERE setting_key = 'trial_duration_minutes'").first();
+    return json({ durationMinutes: Math.max(1, Number(row?.setting_value || DEFAULT_TRIAL_MINUTES)) });
+  }
+
+  if (path === "/api/admin/trial-settings" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    const durationMinutes = Number(body?.durationMinutes);
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 525600) {
+      return json({ error: "Trial duration must be a whole number of minutes between 1 and 525600." }, 400);
+    }
+    await env.DB.prepare(`INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('trial_duration_minutes', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at`)
+      .bind(String(durationMinutes), now).run();
+    await recordAdminActivity(env.DB, admin.email, "trial_duration_updated", null, { durationMinutes });
+    return json({ ok: true, durationMinutes });
   }
 
   if (path === "/api/admin/activity" && request.method === "GET") {
