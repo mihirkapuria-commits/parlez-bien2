@@ -29,6 +29,12 @@ async function ensureSchema(db) {
         )`)
       ]);
 
+      await db.prepare(`CREATE TABLE IF NOT EXISTS customer_history (
+        id TEXT PRIMARY KEY, student_id TEXT NOT NULL, event_type TEXT NOT NULL,
+        summary TEXT, metadata TEXT, created_at INTEGER NOT NULL,
+        FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
+      )`).run();
+
       const migrations = [
         ["students", [
           ["name", "TEXT NOT NULL DEFAULT ''"], ["phone", "TEXT NOT NULL DEFAULT ''"],
@@ -139,6 +145,13 @@ function readCookie(request, name) {
   return part ? part.slice(name.length + 1) : null;
 }
 
+async function recordCustomerHistory(db, studentId, eventType, summary = "", metadata = null) {
+  await db.prepare(`INSERT INTO customer_history (id, student_id, event_type, summary, metadata, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)`)
+    .bind(crypto.randomUUID(), studentId, eventType, String(summary || "").slice(0, 500),
+      metadata ? JSON.stringify(metadata) : null, Date.now()).run();
+}
+
 async function recordAdminActivity(db, actorEmail, action, targetEmail = null, details = null) {
   await db.prepare(`INSERT INTO admin_activity (id, actor_email, action, target_email, details, created_at)
     VALUES (?, ?, ?, ?, ?, ?)`)
@@ -160,6 +173,7 @@ function publicUser(row, now) {
     objective: row.objective,
     proficiency: row.proficiency,
     role: row.role,
+    isActive: !!row.is_active,
     subscription: {
       active: paidActive,
       expiryDate: row.paid_until ? new Date(row.paid_until).toISOString().slice(0, 10) : "",
@@ -348,6 +362,9 @@ async function authHandler(request, env, path) {
       env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
         .bind(tokenHash, id, now + SESSION_DAYS * 86400000, now)
     ]);
+    await recordCustomerHistory(env.DB, id, "registration", "Customer account created and free trial started.", {
+      trialDurationMinutes: trialMinutes, explanationLanguage: language, objective
+    });
     const row = await env.DB.prepare("SELECT * FROM students WHERE id = ?").bind(id).first();
     if (!row) throw new Error("Registration completed without a readable student record.");
     return json({ user: publicUser(row, now) }, 201, { "Set-Cookie": cookieHeader(token, SESSION_DAYS * 86400) });
@@ -445,7 +462,11 @@ async function geminiHandler(request, env) {
   }
 
   let answer = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
-  if (googleResponse?.ok && answer) return json({ text: answer });
+  if (googleResponse?.ok && answer) {
+    const brief = (prompt.replace(/https?:\\/\\/\\S+/g, "").replace(/\\s+/g, " ").trim()).slice(0, 180);
+    await recordCustomerHistory(env.DB, user.id, "ai_practice", brief ? "Practice topic: " + brief : "AI teacher practice session.", { model: primaryModel });
+    return json({ text: answer });
+  }
 
   // Use the stronger model only when Flash-Lite is temporarily unavailable or returns no usable answer.
   if (!googleResponse || shouldFallback || (googleResponse.ok && !answer)) {
@@ -462,7 +483,11 @@ async function geminiHandler(request, env) {
       const fallbackResult = await fallbackResponse.json().catch(() => ({}));
       if (fallbackResponse.ok) {
         answer = (fallbackResult?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
-        if (answer) return json({ text: answer });
+        if (answer) {
+          const brief = (prompt.replace(/https?:\\/\\/\\S+/g, "").replace(/\\s+/g, " ").trim()).slice(0, 180);
+          await recordCustomerHistory(env.DB, user.id, "ai_practice", brief ? "Practice topic: " + brief : "AI teacher practice session.", { model: fallbackModel });
+          return json({ text: answer });
+        }
       }
     } catch (error) {
       console.error("Gemini fallback model request failed.");
@@ -604,6 +629,49 @@ async function adminHandler(request, env, path) {
   if (path === "/api/admin/students" && request.method === "GET") {
     const rows = await env.DB.prepare("SELECT * FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 500").all();
     return json({ students: (rows.results || []).map(row => publicUser(row, now)) });
+  }
+
+  if (path === "/api/admin/students/access" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    const id = String(body?.id || "").trim();
+    const enabled = body?.enabled;
+    if (!id || typeof enabled !== "boolean") return json({ error: "A student ID and enabled status are required." }, 400);
+    const student = await env.DB.prepare("SELECT id, email FROM students WHERE id = ? AND role = 'student'").bind(id).first();
+    if (!student) return json({ error: "Student account not found." }, 404);
+    await env.DB.prepare("UPDATE students SET is_active = ? WHERE id = ? AND role = 'student'").bind(enabled ? 1 : 0, id).run();
+    if (!enabled) await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(id).run();
+    await recordCustomerHistory(env.DB, id, enabled ? "access_restored" : "access_suspended", enabled ? "Customer access restored by administrator." : "Customer access suspended by administrator.", { administrator: admin.email });
+    await recordAdminActivity(env.DB, admin.email, enabled ? "customer_access_restored" : "customer_access_suspended", student.email);
+    return json({ ok: true, enabled });
+  }
+
+  if (path === "/api/admin/students/access-all" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    const enabled = body?.enabled;
+    if (typeof enabled !== "boolean") return json({ error: "An enabled status is required." }, 400);
+    await env.DB.prepare("UPDATE students SET is_active = ? WHERE role = 'student'").bind(enabled ? 1 : 0).run();
+    if (!enabled) await env.DB.prepare("DELETE FROM sessions WHERE student_id IN (SELECT id FROM students WHERE role = 'student')").run();
+    const rows = await env.DB.prepare("SELECT id FROM students WHERE role = 'student'").all();
+    for (const row of rows.results || []) {
+      await recordCustomerHistory(env.DB, row.id, enabled ? "access_restored" : "access_suspended", enabled ? "Customer access restored in bulk by administrator." : "Customer access suspended in bulk by administrator.", { administrator: admin.email });
+    }
+    await recordAdminActivity(env.DB, admin.email, enabled ? "all_customer_access_restored" : "all_customer_access_suspended", null, { count: (rows.results || []).length });
+    return json({ ok: true, count: (rows.results || []).length, enabled });
+  }
+
+  if (path === "/api/admin/customer-history" && request.method === "GET") {
+    const id = String(new URL(request.url).searchParams.get("id") || "").trim();
+    if (!id || id.length > 128) return json({ error: "A valid customer ID is required." }, 400);
+    const student = await env.DB.prepare("SELECT * FROM students WHERE id = ? AND role = 'student'").bind(id).first();
+    if (!student) return json({ error: "Customer not found." }, 404);
+    const history = await env.DB.prepare("SELECT id, event_type, summary, metadata, created_at FROM customer_history WHERE student_id = ? ORDER BY created_at DESC LIMIT 500").bind(id).all();
+    const sessions = await env.DB.prepare("SELECT created_at, expires_at FROM sessions WHERE student_id = ? ORDER BY created_at DESC LIMIT 100").bind(id).all();
+    return json({
+      customer: { ...publicUser(student, now), isActive: !!student.is_active, registeredAt: student.created_at, trialStartedAt: student.trial_started_at, trialDurationMinutes: student.trial_duration_minutes, paidUntil: student.paid_until },
+      history: history.results || [],
+      sessions: sessions.results || [],
+      note: "Conversation history contains brief topic summaries only. Private prompts and full AI responses are not stored."
+    });
   }
 
   if (path === "/api/admin/students/delete" && request.method === "POST") {
