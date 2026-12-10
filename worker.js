@@ -223,6 +223,9 @@ async function googleAuthHandler(request, env, path) {
     const name = String(claims.name || email.split("@")[0]).slice(0, 120);
     const admins = ["mihirkapuria@gmail.com"];
     const isApprovedAdmin = admins.includes(email);
+    if (!isApprovedAdmin) {
+      return new Response("Google sign-in is reserved for the primary administrator. Students must use email and password.", { status: 403, headers: clearHeaders });
+    }
     const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
     if (existing && !existing.is_active) {
       return new Response("This account is currently disabled. Please contact the site administrator.", { status: 403, headers: { "Set-Cookie": clearState } });
