@@ -182,6 +182,7 @@ export default function App() {
               onOpenAuth={(mode) => { setAuthModalMode(mode); setAuthModalOpen(true); }}
               onOpenCheckout={() => setCheckoutModalOpen(true)}
               currentLang={currentUser?.explanationLanguage || 'English'}
+              adminSettings={adminSettings}
             />
           </main>
 
