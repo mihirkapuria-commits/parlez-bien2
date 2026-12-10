@@ -380,6 +380,7 @@ async function authHandler(request, env, path) {
     const candidate = await hashPassword(password, row.password_salt);
     if (candidate !== row.password_hash) return json({ error: "Invalid email or password." }, 401);
     if (row.role === "admin") await recordAdminActivity(env.DB, row.email, "admin_login_password");
+    else await recordCustomerHistory(env.DB, row.id, "login", "Customer signed in using email and password.");
     const token = randomToken();
     await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
       .bind(await sha256(token), row.id, now + SESSION_DAYS * 86400000, now).run();
