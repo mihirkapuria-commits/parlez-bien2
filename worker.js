@@ -521,6 +521,19 @@ async function adminHandler(request, env, path) {
     return json({ activities: rows.results || [] });
   }
 
+  if (path === "/api/admin/activity/delete" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    const id = String(body?.id || "").trim();
+    if (!id || id.length > 128) return json({ error: "A valid activity entry ID is required." }, 400);
+    const result = await env.DB.prepare("DELETE FROM admin_activity WHERE id = ?").bind(id).run();
+    return json({ ok: true, deleted: Number(result.meta?.changes || 0) });
+  }
+
+  if (path === "/api/admin/activity/delete-all" && request.method === "POST") {
+    const result = await env.DB.prepare("DELETE FROM admin_activity").run();
+    return json({ ok: true, deleted: Number(result.meta?.changes || 0) });
+  }
+
   if (path === "/api/admin/overview" && request.method === "GET") {
     const counts = await env.DB.prepare(`SELECT
       COUNT(*) AS total_students,
