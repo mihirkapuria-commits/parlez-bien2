@@ -34,6 +34,22 @@ export default function App() {
       .finally(() => setSessionLoading(false));
   }, []);
 
+  // The database is the source of truth for every displayed price.
+  useEffect(() => {
+    fetch('/api/public/pricing', { credentials: 'include', cache: 'no-store' })
+      .then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not load current prices.');
+        setAdminSettings(current => ({
+          ...current,
+          coursePrice: Number(data.coursePrice),
+          gstRate: Number(data.gstRate),
+          renewalPrice: Number(data.renewalPrice)
+        }));
+      })
+      .catch(error => console.error('ParlezBien pricing load failed:', error));
+  }, []);
+
   const [activeModule, setActiveModule] = useState<string>(() => {
     if (window.location.hash === '#privacy') return 'privacy';
     return 'homepage';
@@ -206,6 +222,7 @@ export default function App() {
         onClose={() => { setAdminDashboardOpen(false); if (activeModule === 'admin') setActiveModule('learning'); }}
         adminSettings={adminSettings}
         onUpdateSettings={handleUpdateAdminSettings}
+        isPrimaryAdmin={currentUser?.email?.trim().toLowerCase() === 'mihirkapuria@gmail.com'}
       />
 
     </div>
