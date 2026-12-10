@@ -125,11 +125,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError('Please enter your email address.');
       return;
     }
-    setSuccessMessage('Password recovery instructions sent to your email.');
-    setTimeout(() => {
-      setMode('login');
-      setSuccessMessage('');
-    }, 3000);
+    setError('Self-service password recovery is not available yet. Please contact the site administrator.');
   };
 
   return (
@@ -155,9 +151,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {mode === 'forgot' && 'Reset Your Password'}
           </h2>
           <p className="text-xs text-indigo-300 mt-1">
-            {mode === 'login' && 'Sign in to continue learning'}
+            {mode === 'login' && 'Student sign-in: use your registered email and password. The primary administrator can use Google sign-in below.'}
             {mode === 'register' && 'Create an account to begin your 5-minute free learning trial'}
-            {mode === 'forgot' && 'We will email you secure recovery steps'}
+            {mode === 'forgot' && 'Password recovery is not available online yet'}
           </p>
         </div>
 
@@ -224,6 +220,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             >
               {isSubmitting ? 'Signing in…' : 'Sign In to Dashboard'}
             </button>
+
+            <div className="pt-4 border-t border-slate-800">
+              <div className="text-center text-[10px] uppercase tracking-wider text-slate-500 mb-3">Administrator sign-in</div>
+              <button type="button" onClick={startGoogleSignIn} className="w-full py-3 rounded-xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm transition-colors flex items-center justify-center gap-2">
+                <span className="font-black text-base">G</span> Continue with Google (Primary Admin)
+              </button>
+            </div>
 
             <div className="text-center pt-4 border-t border-slate-800 text-xs text-slate-400">
               Don't have an account?{' '}
@@ -392,12 +395,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-sm shadow-lg shadow-indigo-600/30 transition-all mt-2"
-            >
-              Send Recovery Instructions
-            </button>
+            <p className="text-xs text-amber-200 bg-amber-950/40 border border-amber-800 rounded-xl p-3">Online password recovery has not been configured. Please contact the site administrator. No email has been sent.</p>
 
             <div className="text-center pt-4 border-t border-slate-800 text-xs text-slate-400">
               Remember your password?{' '}
