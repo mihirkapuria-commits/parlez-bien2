@@ -547,6 +547,27 @@ async function adminHandler(request, env, path) {
     const rows = await env.DB.prepare("SELECT * FROM students WHERE role = 'student' ORDER BY created_at DESC LIMIT 500").all();
     return json({ students: (rows.results || []).map(row => publicUser(row, now)) });
   }
+
+  if (path === "/api/admin/students/delete" && request.method === "POST") {
+    const body = await request.json().catch(() => null);
+    const id = String(body?.id || "").trim();
+    if (!id || id.length > 128) return json({ error: "A valid student ID is required." }, 400);
+    const student = await env.DB.prepare("SELECT id, email FROM students WHERE id = ? AND role = 'student'").bind(id).first();
+    if (!student) return json({ error: "Student account not found." }, 404);
+    await env.DB.prepare("DELETE FROM sessions WHERE student_id = ?").bind(id).run();
+    const result = await env.DB.prepare("DELETE FROM students WHERE id = ? AND role = 'student'").bind(id).run();
+    const deleted = Number(result.meta?.changes || 0);
+    if (deleted) await recordAdminActivity(env.DB, admin.email, "student_account_deleted", student.email);
+    return json({ ok: true, deleted });
+  }
+
+  if (path === "/api/admin/students/delete-all" && request.method === "POST") {
+    const result = await env.DB.prepare("DELETE FROM students WHERE role = 'student'").run();
+    const deleted = Number(result.meta?.changes || 0);
+    await env.DB.prepare("DELETE FROM sessions WHERE student_id NOT IN (SELECT id FROM students)").run();
+    await recordAdminActivity(env.DB, admin.email, "all_student_accounts_deleted", null, { deleted });
+    return json({ ok: true, deleted });
+  }
   return json({ error: "Not found." }, 404);
 }
 
