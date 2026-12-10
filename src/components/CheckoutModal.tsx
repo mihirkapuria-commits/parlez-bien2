@@ -29,6 +29,27 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const basePrice = adminSettings.coursePrice;
   const gstAmount = Math.round(basePrice * (adminSettings.gstRate / 100));
   const totalPrice = basePrice + gstAmount;
+  const intervalUnit = adminSettings.billingIntervalUnit || 'year';
+  const intervalCount = Math.max(1, Number(adminSettings.billingIntervalCount || 1));
+  const customDays = Math.max(1, Number(adminSettings.billingCustomDays || 30));
+  const periodLabel = intervalUnit === 'custom'
+    ? `${customDays} days`
+    : `${intervalCount > 1 ? intervalCount + ' ' : ''}${intervalUnit}${intervalCount > 1 ? 's' : ''}`;
+  const addSubscriptionTime = (from: Date) => {
+    const expiry = new Date(from);
+    if (intervalUnit === 'hour') expiry.setHours(expiry.getHours() + intervalCount);
+    else if (intervalUnit === 'day') expiry.setDate(expiry.getDate() + intervalCount);
+    else if (intervalUnit === 'week') expiry.setDate(expiry.getDate() + intervalCount * 7);
+    else if (intervalUnit === 'month' || intervalUnit === 'quarter' || intervalUnit === 'year') {
+      const months = intervalUnit === 'month' ? intervalCount : intervalUnit === 'quarter' ? intervalCount * 3 : intervalCount * 12;
+      const originalDay = expiry.getDate();
+      expiry.setDate(1);
+      expiry.setMonth(expiry.getMonth() + months);
+      const lastDay = new Date(expiry.getFullYear(), expiry.getMonth() + 1, 0).getDate();
+      expiry.setDate(Math.min(originalDay, lastDay));
+    } else expiry.setDate(expiry.getDate() + customDays);
+    return expiry;
+  };
 
   const handlePay = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,8 +69,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         ...currentUser,
         subscription: {
           active: true,
-          expiryDate: '2029-12-08',
-          plan: 'ParlezBien 3-Year Immersion',
+          expiryDate: addSubscriptionTime(new Date()).toISOString(),
+          plan: `Unlimited Practice — ${periodLabel}`,
           trialActive: false,
           trialStartedAt: currentUser.subscription.trialStartedAt,
           trialDurationMinutes: currentUser.subscription.trialDurationMinutes,
@@ -96,13 +117,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <Sparkles className="w-6 h-6 text-white" />
               </div>
               <h2 className="text-2xl font-bold tracking-tight">Secure Checkout</h2>
-              <p className="text-xs text-indigo-300 mt-1">ParlezBien 3-Year Immersion Program for TEF/TCF Canada</p>
+              <p className="text-xs text-indigo-300 mt-1">Unlimited Practice with your personal AI French teacher</p>
             </div>
 
             {/* Price breakdown */}
             <div className="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 mb-6 space-y-2 text-sm">
               <div className="flex justify-between text-slate-300">
-                <span>Course Fee (3 Years Full Access)</span>
+                <span>Unlimited Practice ({periodLabel})</span>
                 <span>₹{basePrice.toLocaleString('en-IN')}</span>
               </div>
               <div className="flex justify-between text-slate-300">
@@ -221,7 +242,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
             <h3 className="text-2xl font-bold text-white">Payment Successful!</h3>
             <p className="text-slate-300 text-sm max-w-sm mx-auto">
-              Your 3-year full subscription to ParlezBien has been successfully activated. Enjoy unlimited learning!
+              Your Unlimited Practice subscription has been activated for ${periodLabel}. Enjoy unlimited learning!
             </p>
           </div>
         )}
