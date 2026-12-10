@@ -99,7 +99,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        throw new Error(data.error || 'Unable to create your account. Please try again.');
+        const message = data.error || 'Unable to create your account. Please try again.';
+        const reference = data.requestId ? ` (Reference: ${data.requestId})` : '';
+        throw new Error(message + reference);
       }
       if (!data.user) {
         throw new Error('Registration succeeded but no user profile was returned. Please try again.');
