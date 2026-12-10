@@ -5,82 +5,73 @@ let schemaReady;
 async function ensureSchema(db) {
   if (!schemaReady) {
     schemaReady = (async () => {
-      // Create the current schema first. CREATE TABLE IF NOT EXISTS alone does not
-      // upgrade tables that were created by an earlier version of the application.
+      // Create all current tables, then migrate older versions in place.
       await db.batch([
         db.prepare(`CREATE TABLE IF NOT EXISTS students (
-          id TEXT PRIMARY KEY,
-          name TEXT NOT NULL,
-          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
-          phone TEXT NOT NULL,
-          password_hash TEXT NOT NULL,
-          password_salt TEXT NOT NULL,
-          explanation_language TEXT NOT NULL DEFAULT 'English',
-          objective TEXT NOT NULL DEFAULT 'general',
-          proficiency TEXT NOT NULL DEFAULT 'A1',
-          role TEXT NOT NULL DEFAULT 'student',
-          created_at INTEGER NOT NULL,
-          trial_started_at INTEGER,
-          trial_duration_minutes INTEGER NOT NULL DEFAULT 5,
-          trial_used INTEGER NOT NULL DEFAULT 0,
-          paid_until INTEGER,
-          is_active INTEGER NOT NULL DEFAULT 1
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          phone TEXT NOT NULL, password_hash TEXT NOT NULL, password_salt TEXT NOT NULL,
+          explanation_language TEXT NOT NULL DEFAULT 'English', objective TEXT NOT NULL DEFAULT 'general',
+          proficiency TEXT NOT NULL DEFAULT 'A1', role TEXT NOT NULL DEFAULT 'student',
+          created_at INTEGER NOT NULL, trial_started_at INTEGER,
+          trial_duration_minutes INTEGER NOT NULL DEFAULT 5, trial_used INTEGER NOT NULL DEFAULT 0,
+          paid_until INTEGER, is_active INTEGER NOT NULL DEFAULT 1
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT PRIMARY KEY, student_id TEXT NOT NULL, expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL, FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
         )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS app_settings (
-          setting_key TEXT PRIMARY KEY,
-          setting_value TEXT NOT NULL,
-          updated_at INTEGER NOT NULL
+          setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at INTEGER NOT NULL
         )`),
         db.prepare(`CREATE TABLE IF NOT EXISTS admin_activity (
-          id TEXT PRIMARY KEY,
-          actor_email TEXT NOT NULL,
-          action TEXT NOT NULL,
-          target_email TEXT,
-          details TEXT,
-          created_at INTEGER NOT NULL
+          id TEXT PRIMARY KEY, actor_email TEXT NOT NULL, action TEXT NOT NULL,
+          target_email TEXT, details TEXT, created_at INTEGER NOT NULL
         )`)
       ]);
 
-      const tableInfo = await db.prepare("PRAGMA table_info(students)").all();
-      const existingColumns = new Set((tableInfo.results || []).map(column => column.name));
-      if (!existingColumns.has("id") || !existingColumns.has("email")) {
-        throw new Error("The existing students table is missing its required id or email column.");
-      }
-
-      // Add columns introduced by newer releases, preserving existing student records.
       const migrations = [
-        ["name", "TEXT NOT NULL DEFAULT ''"],
-        ["phone", "TEXT NOT NULL DEFAULT ''"],
-        ["password_hash", "TEXT NOT NULL DEFAULT ''"],
-        ["password_salt", "TEXT NOT NULL DEFAULT ''"],
-        ["explanation_language", "TEXT NOT NULL DEFAULT 'English'"],
-        ["objective", "TEXT NOT NULL DEFAULT 'general'"],
-        ["proficiency", "TEXT NOT NULL DEFAULT 'A1'"],
-        ["role", "TEXT NOT NULL DEFAULT 'student'"],
-        ["created_at", "INTEGER NOT NULL DEFAULT 0"],
-        ["trial_started_at", "INTEGER"],
-        ["trial_duration_minutes", "INTEGER NOT NULL DEFAULT 5"],
-        ["trial_used", "INTEGER NOT NULL DEFAULT 0"],
-        ["paid_until", "INTEGER"],
-        ["is_active", "INTEGER NOT NULL DEFAULT 1"]
+        ["students", [
+          ["name", "TEXT NOT NULL DEFAULT ''"], ["phone", "TEXT NOT NULL DEFAULT ''"],
+          ["password_hash", "TEXT NOT NULL DEFAULT ''"], ["password_salt", "TEXT NOT NULL DEFAULT ''"],
+          ["explanation_language", "TEXT NOT NULL DEFAULT 'English'"], ["objective", "TEXT NOT NULL DEFAULT 'general'"],
+          ["proficiency", "TEXT NOT NULL DEFAULT 'A1'"], ["role", "TEXT NOT NULL DEFAULT 'student'"],
+          ["created_at", "INTEGER NOT NULL DEFAULT 0"], ["trial_started_at", "INTEGER"],
+          ["trial_duration_minutes", "INTEGER NOT NULL DEFAULT 5"], ["trial_used", "INTEGER NOT NULL DEFAULT 0"],
+          ["paid_until", "INTEGER"], ["is_active", "INTEGER NOT NULL DEFAULT 1"]
+        ]],
+        ["sessions", [
+          ["token_hash", "TEXT NOT NULL DEFAULT ''"], ["student_id", "TEXT NOT NULL DEFAULT ''"],
+          ["expires_at", "INTEGER NOT NULL DEFAULT 0"], ["created_at", "INTEGER NOT NULL DEFAULT 0"]
+        ]],
+        ["app_settings", [
+          ["setting_key", "TEXT NOT NULL DEFAULT ''"], ["setting_value", "TEXT NOT NULL DEFAULT ''"],
+          ["updated_at", "INTEGER NOT NULL DEFAULT 0"]
+        ]],
+        ["admin_activity", [
+          ["id", "TEXT NOT NULL DEFAULT ''"], ["actor_email", "TEXT NOT NULL DEFAULT ''"],
+          ["action", "TEXT NOT NULL DEFAULT ''"], ["target_email", "TEXT"], ["details", "TEXT"],
+          ["created_at", "INTEGER NOT NULL DEFAULT 0"]
+        ]]
       ];
-      for (const [column, definition] of migrations) {
-        if (!existingColumns.has(column)) {
-          await db.prepare(`ALTER TABLE students ADD COLUMN ${column} ${definition}`).run();
+
+      for (const [table, columns] of migrations) {
+        const info = await db.prepare(`PRAGMA table_info(${table})`).all();
+        const existing = new Set((info.results || []).map(column => column.name));
+        for (const [column, definition] of columns) {
+          if (!existing.has(column)) {
+            await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+          }
         }
       }
 
-      await db.batch([
-        db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
-          token_hash TEXT PRIMARY KEY,
-          student_id TEXT NOT NULL,
-          expires_at INTEGER NOT NULL,
-          created_at INTEGER NOT NULL,
-          FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
-        )`),
-        db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
-          VALUES ('trial_duration_minutes', '5', unixepoch())`)
-      ]);
+      const studentInfo = await db.prepare("PRAGMA table_info(students)").all();
+      const studentColumns = new Set((studentInfo.results || []).map(column => column.name));
+      if (!studentColumns.has("id") || !studentColumns.has("email")) {
+        throw new Error("The students table is missing required id/email columns; manual data-preserving repair is required.");
+      }
+
+      await db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
+        VALUES ('trial_duration_minutes', '5', unixepoch())`).run();
     })().catch((error) => {
       schemaReady = undefined;
       console.error("ParlezBien database schema initialization failed:", error?.stack || error?.message || String(error));
