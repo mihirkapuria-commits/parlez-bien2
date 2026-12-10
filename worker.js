@@ -175,8 +175,8 @@ async function googleAuthHandler(request, env, path) {
       prompt: "select_account"
     });
     const headers = new Headers({ "Location": "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() });
-    headers.append("Set-Cookie", "pb_google_state=" + state + "." + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600");
-    headers.append("Set-Cookie", "pb_google_verifier=" + verifier + "; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=600");
+    headers.append("Set-Cookie", "pb_google_state=" + state + "." + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
+    headers.append("Set-Cookie", "pb_google_verifier=" + verifier + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
     return new Response(null, { status: 302, headers });
   }
   if (path === "/api/auth/google/callback" && request.method === "GET") {
@@ -185,8 +185,8 @@ async function googleAuthHandler(request, env, path) {
     const [savedStateValue, savedNonce] = savedState.split(".");
     const code = url.searchParams.get("code") || "";
     const verifier = readCookie(request, "pb_google_verifier") || "";
-    const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
-    const clearVerifier = "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
+    const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+    const clearVerifier = "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
     const clearHeaders = new Headers();
     clearHeaders.append("Set-Cookie", clearState);
     clearHeaders.append("Set-Cookie", clearVerifier);
@@ -207,7 +207,19 @@ async function googleAuthHandler(request, env, path) {
     });
     const tokenData = await tokenResponse.json().catch(() => ({}));
     if (!tokenResponse.ok || !tokenData.id_token) {
-      return new Response("Google sign-in failed. Please try again.", { status: 401, headers: clearHeaders });
+      // Log only Google's non-secret error metadata. Never log codes, cookies,
+      // PKCE verifiers, client secrets, access tokens, or ID tokens.
+      const oauthError = String(tokenData.error || "token_exchange_failed").slice(0, 80);
+      const oauthDescription = String(tokenData.error_description || "").slice(0, 240);
+      console.error("ParlezBien Google OAuth token exchange failed", {
+        status: tokenResponse.status,
+        error: oauthError,
+        error_description: oauthDescription
+      });
+      return new Response(
+        "Google sign-in failed (" + oauthError + "). Please restart sign-in. If this continues, share this error code with the administrator.",
+        { status: 401, headers: clearHeaders }
+      );
     }
     const verifyResponse = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(tokenData.id_token));
     const claims = await verifyResponse.json().catch(() => ({}));
@@ -510,6 +522,13 @@ async function adminHandler(request, env, path) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    // Use one canonical hostname for OAuth so state cookies are created and
+    // returned on the same host. Preserve the original path and query string.
+    if (url.hostname.toLowerCase() === "www.parlezbien.com") {
+      url.hostname = "parlezbien.com";
+      url.protocol = "https:";
+      return Response.redirect(url.toString(), 308);
+    }
     if (url.pathname === "/api/health" && request.method === "GET") {
       try {
         await ensureSchema(env.DB);
@@ -529,7 +548,15 @@ export default {
     }
     if (url.pathname.startsWith("/api/auth/google/")) {
       try { return await googleAuthHandler(request, env, url.pathname); }
-      catch (error) { return new Response("Google sign-in is temporarily unavailable.", { status: 502 }); }
+      catch (error) {
+        const requestId = crypto.randomUUID();
+        console.error("ParlezBien Google OAuth handler failure", {
+          requestId,
+          path: url.pathname,
+          message: error?.message || String(error)
+        });
+        return new Response("Google sign-in is temporarily unavailable. Reference: " + requestId, { status: 502 });
+      }
     }
     if (url.pathname.startsWith("/api/auth/")) {
       try {
