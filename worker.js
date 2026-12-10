@@ -4,49 +4,86 @@ let schemaReady;
 
 async function ensureSchema(db) {
   if (!schemaReady) {
-    schemaReady = db.batch([
-      db.prepare(`CREATE TABLE IF NOT EXISTS students (
-        id TEXT PRIMARY KEY,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL COLLATE NOCASE UNIQUE,
-        phone TEXT NOT NULL,
-        password_hash TEXT NOT NULL,
-        password_salt TEXT NOT NULL,
-        explanation_language TEXT NOT NULL DEFAULT 'English',
-        objective TEXT NOT NULL DEFAULT 'general',
-        proficiency TEXT NOT NULL DEFAULT 'A1',
-        role TEXT NOT NULL DEFAULT 'student',
-        created_at INTEGER NOT NULL,
-        trial_started_at INTEGER,
-        trial_duration_minutes INTEGER NOT NULL DEFAULT 5,
-        trial_used INTEGER NOT NULL DEFAULT 0,
-        paid_until INTEGER,
-        is_active INTEGER NOT NULL DEFAULT 1
-      )`),
-      db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
-        token_hash TEXT PRIMARY KEY,
-        student_id TEXT NOT NULL,
-        expires_at INTEGER NOT NULL,
-        created_at INTEGER NOT NULL,
-        FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
-      )`),
-      db.prepare(`CREATE TABLE IF NOT EXISTS app_settings (
-        setting_key TEXT PRIMARY KEY,
-        setting_value TEXT NOT NULL,
-        updated_at INTEGER NOT NULL
-      )`),
-      db.prepare(`CREATE TABLE IF NOT EXISTS admin_activity (
-        id TEXT PRIMARY KEY,
-        actor_email TEXT NOT NULL,
-        action TEXT NOT NULL,
-        target_email TEXT,
-        details TEXT,
-        created_at INTEGER NOT NULL
-      )`),
-      db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
-        VALUES ('trial_duration_minutes', '5', unixepoch())`)
-    ]).catch((error) => {
+    schemaReady = (async () => {
+      // Create the current schema first. CREATE TABLE IF NOT EXISTS alone does not
+      // upgrade tables that were created by an earlier version of the application.
+      await db.batch([
+        db.prepare(`CREATE TABLE IF NOT EXISTS students (
+          id TEXT PRIMARY KEY,
+          name TEXT NOT NULL,
+          email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+          phone TEXT NOT NULL,
+          password_hash TEXT NOT NULL,
+          password_salt TEXT NOT NULL,
+          explanation_language TEXT NOT NULL DEFAULT 'English',
+          objective TEXT NOT NULL DEFAULT 'general',
+          proficiency TEXT NOT NULL DEFAULT 'A1',
+          role TEXT NOT NULL DEFAULT 'student',
+          created_at INTEGER NOT NULL,
+          trial_started_at INTEGER,
+          trial_duration_minutes INTEGER NOT NULL DEFAULT 5,
+          trial_used INTEGER NOT NULL DEFAULT 0,
+          paid_until INTEGER,
+          is_active INTEGER NOT NULL DEFAULT 1
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS app_settings (
+          setting_key TEXT PRIMARY KEY,
+          setting_value TEXT NOT NULL,
+          updated_at INTEGER NOT NULL
+        )`),
+        db.prepare(`CREATE TABLE IF NOT EXISTS admin_activity (
+          id TEXT PRIMARY KEY,
+          actor_email TEXT NOT NULL,
+          action TEXT NOT NULL,
+          target_email TEXT,
+          details TEXT,
+          created_at INTEGER NOT NULL
+        )`)
+      ]);
+
+      const tableInfo = await db.prepare("PRAGMA table_info(students)").all();
+      const existingColumns = new Set((tableInfo.results || []).map(column => column.name));
+      if (!existingColumns.has("id") || !existingColumns.has("email")) {
+        throw new Error("The existing students table is missing its required id or email column.");
+      }
+
+      // Add columns introduced by newer releases, preserving existing student records.
+      const migrations = [
+        ["name", "TEXT NOT NULL DEFAULT ''"],
+        ["phone", "TEXT NOT NULL DEFAULT ''"],
+        ["password_hash", "TEXT NOT NULL DEFAULT ''"],
+        ["password_salt", "TEXT NOT NULL DEFAULT ''"],
+        ["explanation_language", "TEXT NOT NULL DEFAULT 'English'"],
+        ["objective", "TEXT NOT NULL DEFAULT 'general'"],
+        ["proficiency", "TEXT NOT NULL DEFAULT 'A1'"],
+        ["role", "TEXT NOT NULL DEFAULT 'student'"],
+        ["created_at", "INTEGER NOT NULL DEFAULT 0"],
+        ["trial_started_at", "INTEGER"],
+        ["trial_duration_minutes", "INTEGER NOT NULL DEFAULT 5"],
+        ["trial_used", "INTEGER NOT NULL DEFAULT 0"],
+        ["paid_until", "INTEGER"],
+        ["is_active", "INTEGER NOT NULL DEFAULT 1"]
+      ];
+      for (const [column, definition] of migrations) {
+        if (!existingColumns.has(column)) {
+          await db.prepare(`ALTER TABLE students ADD COLUMN ${column} ${definition}`).run();
+        }
+      }
+
+      await db.batch([
+        db.prepare(`CREATE TABLE IF NOT EXISTS sessions (
+          token_hash TEXT PRIMARY KEY,
+          student_id TEXT NOT NULL,
+          expires_at INTEGER NOT NULL,
+          created_at INTEGER NOT NULL,
+          FOREIGN KEY(student_id) REFERENCES students(id) ON DELETE CASCADE
+        )`),
+        db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
+          VALUES ('trial_duration_minutes', '5', unixepoch())`)
+      ]);
+    })().catch((error) => {
       schemaReady = undefined;
+      console.error("ParlezBien database schema initialization failed:", error?.stack || error?.message || String(error));
       throw error;
     });
   }
@@ -259,15 +296,20 @@ async function authHandler(request, env, path) {
     const id = crypto.randomUUID();
     const salt = randomToken().slice(0, 32);
     const passwordHash = await hashPassword(password, salt);
-    await env.DB.prepare(`INSERT INTO students
-      (id, name, email, phone, password_hash, password_salt, explanation_language, objective, proficiency, role, created_at, trial_started_at, trial_duration_minutes, trial_used)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'A1', 'student', ?, ?, ?, 1)`)
-      .bind(id, name, email, phone, passwordHash, salt, language, objective, now, now, trialMinutes).run();
-
     const token = randomToken();
-    await env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-      .bind(await sha256(token), id, now + SESSION_DAYS * 86400000, now).run();
+    const tokenHash = await sha256(token);
+    // D1 batch is transactional: a student is not left half-registered if
+    // creating the login session fails.
+    await env.DB.batch([
+      env.DB.prepare(`INSERT INTO students
+        (id, name, email, phone, password_hash, password_salt, explanation_language, objective, proficiency, role, created_at, trial_started_at, trial_duration_minutes, trial_used)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'A1', 'student', ?, ?, ?, 1)`)
+        .bind(id, name, email, phone, passwordHash, salt, language, objective, now, now, trialMinutes),
+      env.DB.prepare("INSERT INTO sessions (token_hash, student_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
+        .bind(tokenHash, id, now + SESSION_DAYS * 86400000, now)
+    ]);
     const row = await env.DB.prepare("SELECT * FROM students WHERE id = ?").bind(id).first();
+    if (!row) throw new Error("Registration completed without a readable student record.");
     return json({ user: publicUser(row, now) }, 201, { "Set-Cookie": cookieHeader(token, SESSION_DAYS * 86400) });
   }
 
@@ -482,7 +524,15 @@ export default {
       try {
         return await authHandler(request, env, url.pathname);
       } catch (error) {
-        return json({ error: "A server error occurred. Please try again." }, 500);
+        const requestId = crypto.randomUUID();
+        // Never log request bodies, passwords, cookies, or other submitted personal data.
+        console.error("ParlezBien auth API failure", {
+          requestId,
+          path: url.pathname,
+          message: error?.message || String(error),
+          stack: error?.stack || null
+        });
+        return json({ error: "A server error occurred. Please try again.", requestId }, 500);
       }
     }
     if (url.pathname.startsWith("/api/")) {
