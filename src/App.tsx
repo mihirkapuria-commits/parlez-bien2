@@ -44,7 +44,10 @@ export default function App() {
           ...current,
           coursePrice: Number(data.coursePrice),
           gstRate: Number(data.gstRate),
-          renewalPrice: Number(data.renewalPrice)
+          renewalPrice: Number(data.coursePrice),
+          billingIntervalUnit: data.billingIntervalUnit || 'year',
+          billingIntervalCount: Number(data.billingIntervalCount || 1),
+          billingCustomDays: Number(data.billingCustomDays || 30)
         }));
       })
       .catch(error => console.error('ParlezBien pricing load failed:', error));
