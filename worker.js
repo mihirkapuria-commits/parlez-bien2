@@ -197,13 +197,15 @@ async function googleAuthHandler(request, env, path) {
     const [savedStateValue, savedNonce] = savedState.split(".");
     const code = url.searchParams.get("code") || "";
     const verifier = readCookie(request, "pb_google_verifier") || "";
+    const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+    const clearVerifier = "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
+    const clearLegacyState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
+    const clearLegacyVerifier = "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0";
     const clearHeaders = new Headers();
-    // Clear both the current root-scoped cookies and any legacy path-scoped
-    // cookies left behind by earlier deployments.
-    clearHeaders.append("Set-Cookie", "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
-    clearHeaders.append("Set-Cookie", "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
-    clearHeaders.append("Set-Cookie", "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
-    clearHeaders.append("Set-Cookie", "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
+    // Clear both current root-scoped cookies and legacy path-scoped cookies.
+    for (const value of [clearState, clearVerifier, clearLegacyState, clearLegacyVerifier]) {
+      clearHeaders.append("Set-Cookie", value);
+    }
     if (!state || !savedStateValue || state !== savedStateValue || !savedNonce || !code || !verifier) {
       return new Response("Google sign-in could not be verified. Please try again.", { status: 400, headers: clearHeaders });
     }
@@ -242,7 +244,7 @@ async function googleAuthHandler(request, env, path) {
         !["accounts.google.com", "https://accounts.google.com"].includes(claims.iss) ||
         (claims.email_verified !== true && claims.email_verified !== "true") || claims.nonce !== savedNonce || Number(claims.exp) <= nowSeconds ||
         !claims.email || !claims.sub) {
-      return new Response("Google account verification failed. Please use a verified Google account.", { status: 403, headers: { "Set-Cookie": clearState } });
+      return new Response("Google account verification failed. Please use a verified Google account.", { status: 403, headers: clearHeaders });
     }
 
     const email = String(claims.email).trim().toLowerCase();
@@ -283,6 +285,8 @@ async function googleAuthHandler(request, env, path) {
     const headers = new Headers({ "Set-Cookie": cookieHeader(token, SESSION_DAYS * 86400), "Location": "https://parlezbien.com/?google_auth=success" });
     headers.append("Set-Cookie", clearState);
     headers.append("Set-Cookie", clearVerifier);
+    headers.append("Set-Cookie", clearLegacyState);
+    headers.append("Set-Cookie", clearLegacyVerifier);
     return new Response(null, { status: 302, headers });
   }
   return json({ error: "Not found." }, 404);
