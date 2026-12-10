@@ -116,10 +116,15 @@ export interface RecommendedResource {
   imageUrl: string;
 }
 
+export type BillingIntervalUnit = 'hour' | 'day' | 'week' | 'month' | 'quarter' | 'year' | 'custom';
+
 export interface AdminSettings {
-  coursePrice: number; // default 35000
+  coursePrice: number; // default 3500
   gstRate: number; // default 18
+  billingIntervalUnit: BillingIntervalUnit;
+  billingIntervalCount: number;
+  billingCustomDays: number;
   trialDurationMinutes: number; // duration fixed when the trial starts
-  renewalPrice: number; // default 15000
+  renewalPrice: number;
   announcement: string;
 }
