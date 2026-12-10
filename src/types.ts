@@ -119,7 +119,7 @@ export interface RecommendedResource {
 export interface AdminSettings {
   coursePrice: number; // default 35000
   gstRate: number; // default 18
-  trialDurationMinutes: number; // default 5
+  trialDurationMinutes: number; // duration fixed when the trial starts
   renewalPrice: number; // default 15000
   announcement: string;
 }
