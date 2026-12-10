@@ -67,7 +67,11 @@ export default function App() {
     const interval = setInterval(() => {
       const elapsedMinutes = (Date.now() - currentUser.subscription.trialStartedAt) / 60000;
       if (elapsedMinutes >= currentUser.subscription.trialDurationMinutes) {
-        setCheckoutModalOpen(true);
+        const key = `parlezbien_trial_expiry_prompted_${currentUser.id}`;
+        if (localStorage.getItem(key) !== '1') {
+          localStorage.setItem(key, '1');
+          setCheckoutModalOpen(true);
+        }
       }
     }, 10000);
 
