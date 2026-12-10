@@ -8,11 +8,12 @@ interface AdminDashboardProps {
   onClose: () => void;
   adminSettings: AdminSettings;
   onUpdateSettings: (newSettings: AdminSettings) => void;
+  isPrimaryAdmin: boolean;
 }
 type Overview = { totalStudents: number; paidStudents: number; activeTrials: number };
 type AdminActivity = { id: string; actor_email: string; action: string; target_email: string | null; details: string | null; created_at: number };
 
-export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose }) => {
+export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose, adminSettings, onUpdateSettings, isPrimaryAdmin }) => {
   const [tab, setTab] = useState<'overview'|'students'|'courses'|'ai'|'settings'|'activity'>('overview');
   const [overview, setOverview] = useState<Overview | null>(null);
   const [students, setStudents] = useState<User[]>([]);
@@ -32,6 +33,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   const [trialDurationUnit, setTrialDurationUnit] = useState<'minutes'|'hours'|'days'>('minutes');
   const [savingTrial, setSavingTrial] = useState(false);
   const [trialMessage, setTrialMessage] = useState('');
+  const [coursePriceValue, setCoursePriceValue] = useState(String(adminSettings.coursePrice));
+  const [gstRateValue, setGstRateValue] = useState(String(adminSettings.gstRate));
+  const [renewalPriceValue, setRenewalPriceValue] = useState(String(adminSettings.renewalPrice));
+  const [savingPricing, setSavingPricing] = useState(false);
+  const [pricingMessage, setPricingMessage] = useState('');
 
   const loadData = async () => {
     setLoading(true); setError('');
@@ -137,7 +143,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       else if (mins % 60 === 0) { setTrialDurationValue(String(mins / 60)); setTrialDurationUnit('hours'); }
       else { setTrialDurationValue(String(mins)); setTrialDurationUnit('minutes'); }
     }).catch(() => {});
-  }, [isOpen]);
+    if (isPrimaryAdmin) {
+      fetch('/api/admin/pricing-settings', { credentials: 'include' }).then(async r => {
+        const data = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(data.error || 'Could not load pricing settings.');
+        setCoursePriceValue(String(data.coursePrice));
+        setGstRateValue(String(data.gstRate));
+        setRenewalPriceValue(String(data.renewalPrice));
+        onUpdateSettings({ ...adminSettings, coursePrice: Number(data.coursePrice), gstRate: Number(data.gstRate), renewalPrice: Number(data.renewalPrice) });
+      }).catch(e => setError(e instanceof Error ? e.message : 'Could not load pricing settings.'));
+    }
+  }, [isOpen, isPrimaryAdmin]);
 
   const testGeminiConnection = async () => {
     setGeminiTesting(true);
@@ -154,6 +170,32 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
     } finally {
       setGeminiTesting(false);
     }
+  };
+
+  const savePricingSettings = async () => {
+    setError(''); setPricingMessage('');
+    const coursePrice = Number(coursePriceValue);
+    const gstRate = Number(gstRateValue);
+    const renewalPrice = Number(renewalPriceValue);
+    if (!Number.isSafeInteger(coursePrice) || coursePrice < 0 || coursePrice > 10000000 ||
+        !Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100 ||
+        !Number.isSafeInteger(renewalPrice) || renewalPrice < 0 || renewalPrice > 10000000) {
+      setError('Enter valid whole-rupee prices and a GST rate between 0% and 100%.');
+      return;
+    }
+    setSavingPricing(true);
+    try {
+      const response = await fetch('/api/admin/pricing-settings', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ coursePrice, gstRate, renewalPrice })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save pricing settings.');
+      onUpdateSettings({ ...adminSettings, coursePrice, gstRate, renewalPrice });
+      setPricingMessage('Prices saved securely to the database. Students will see the updated prices.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to save pricing settings.');
+    } finally { setSavingPricing(false); }
   };
 
   const saveTrialSettings = async () => {
@@ -221,6 +263,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
         <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account',''].map((h,i)=><th key={i} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td><td className="p-3 text-right"><button onClick={()=>deleteActivity(item.id)} disabled={!!deletingActivityId || deletingAllActivities} aria-label="Delete activity entry" title="Delete entry" className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-red-300 hover:bg-red-950 disabled:opacity-50 text-xs"><Trash2 size={14}/>{deletingActivityId===item.id ? 'Deleting…' : 'Delete'}</button></td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
       </section>}
       {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
+        {isPrimaryAdmin && <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-indigo-700/60 mb-5">
+          <h3 className="text-lg font-semibold mb-2">Pricing controls — Primary Admin only</h3>
+          <p className="text-sm text-slate-400 mb-4">All student-facing prices are controlled here and saved in the database. The secondary administrator cannot view or change these settings.</p>
+          <label className="block text-xs font-semibold text-slate-300 mb-2">Course price (₹, whole rupees)</label>
+          <input type="number" min="0" max="10000000" step="1" value={coursePriceValue} onChange={e=>setCoursePriceValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          <label className="block text-xs font-semibold text-slate-300 mb-2">GST rate (%)</label>
+          <input type="number" min="0" max="100" step="0.01" value={gstRateValue} onChange={e=>setGstRateValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          <label className="block text-xs font-semibold text-slate-300 mb-2">Renewal price (₹, whole rupees)</label>
+          <input type="number" min="0" max="10000000" step="1" value={renewalPriceValue} onChange={e=>setRenewalPriceValue(e.target.value)} className="w-full px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white mb-3" />
+          <button onClick={savePricingSettings} disabled={savingPricing} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingPricing ? 'Saving prices…' : 'Save pricing settings'}</button>
+          {pricingMessage && <p className="text-sm text-emerald-300 mt-3">{pricingMessage}</p>}
+        </div>}
         <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800 mb-5">
           <h3 className="text-lg font-semibold mb-2">Free trial duration</h3>
           <p className="text-sm text-slate-400 mb-4">Choose how long a new student can use the free trial. Changes apply only to future trials; existing trials are not reset.</p>
