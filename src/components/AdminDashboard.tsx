@@ -24,6 +24,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   const [savingPassword, setSavingPassword] = useState(false);
   const [geminiTesting, setGeminiTesting] = useState(false);
   const [geminiTestResult, setGeminiTestResult] = useState('');
+  const [trialDurationValue, setTrialDurationValue] = useState('5');
+  const [trialDurationUnit, setTrialDurationUnit] = useState<'minutes'|'hours'|'days'>('minutes');
+  const [savingTrial, setSavingTrial] = useState(false);
+  const [trialMessage, setTrialMessage] = useState('');
 
   const loadData = async () => {
     setLoading(true); setError('');
@@ -55,7 +59,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
     } finally { setLoading(false); }
   };
 
-  useEffect(() => { if (isOpen) loadData(); }, [isOpen]);
+  useEffect(() => {
+    if (!isOpen) return;
+    loadData();
+    fetch('/api/admin/trial-settings', { credentials: 'include' }).then(r => r.json()).then(data => {
+      if (!data.durationMinutes) return;
+      const mins = Number(data.durationMinutes);
+      if (mins % 1440 === 0) { setTrialDurationValue(String(mins / 1440)); setTrialDurationUnit('days'); }
+      else if (mins % 60 === 0) { setTrialDurationValue(String(mins / 60)); setTrialDurationUnit('hours'); }
+      else { setTrialDurationValue(String(mins)); setTrialDurationUnit('minutes'); }
+    }).catch(() => {});
+  }, [isOpen]);
 
   const testGeminiConnection = async () => {
     setGeminiTesting(true);
@@ -72,6 +86,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
     } finally {
       setGeminiTesting(false);
     }
+  };
+
+  const saveTrialSettings = async () => {
+    setError(''); setTrialMessage('');
+    const value = Number(trialDurationValue);
+    const multiplier = trialDurationUnit === 'days' ? 1440 : trialDurationUnit === 'hours' ? 60 : 1;
+    const durationMinutes = value * multiplier;
+    if (!Number.isInteger(value) || value < 1 || durationMinutes > 525600) { setError('Enter a whole number from 1 up to 365 days.'); return; }
+    setSavingTrial(true);
+    try {
+      const response = await fetch('/api/admin/trial-settings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'include', body: JSON.stringify({ durationMinutes }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not save trial duration.');
+      setTrialMessage('Saved. This duration applies to new trials. Existing active trials keep their original expiry.');
+    } catch (e) { setError(e instanceof Error ? e.message : 'Unable to save trial duration.'); }
+    finally { setSavingTrial(false); }
   };
 
   const saveSecondAdminPassword = async () => {
@@ -123,6 +153,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
         <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
       </section>}
       {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
+        <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800 mb-5">
+          <h3 className="text-lg font-semibold mb-2">Free trial duration</h3>
+          <p className="text-sm text-slate-400 mb-4">Choose how long a new student can use the free trial. Changes apply only to future trials; existing trials are not reset.</p>
+          <div className="flex gap-3 mb-3">
+            <input type="number" min="1" step="1" value={trialDurationValue} onChange={e=>setTrialDurationValue(e.target.value)} className="w-28 px-3 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white" />
+            <select value={trialDurationUnit} onChange={e=>setTrialDurationUnit(e.target.value as 'minutes'|'hours'|'days')} className="px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 text-white"><option value="minutes">Minutes</option><option value="hours">Hours</option><option value="days">Days</option></select>
+          </div>
+          <button onClick={saveTrialSettings} disabled={savingTrial} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingTrial?'Saving…':'Save trial duration'}</button>
+          {trialMessage && <p className="text-sm text-emerald-300 mt-3">{trialMessage}</p>}
+        </div>
         <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800">
           <h3 className="text-lg font-semibold mb-2">Second administrator password</h3>
           <p className="text-sm text-slate-400 mb-4">Set or reset the password for yashsamir.desai@skema.edu. Only the primary administrator can use this control.</p>
@@ -131,7 +171,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
           <button onClick={saveSecondAdminPassword} disabled={savingPassword || secondAdminPassword.length<8} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{savingPassword?'Saving…':'Save second administrator password'}</button>
           {passwordMessage && <p className="text-sm text-emerald-300 mt-3">{passwordMessage}</p>}
         </div>
-        <p className="text-slate-400 mt-5">Pricing, trial rules, access controls and language settings will be connected to D1 in a later implementation pass.</p>
+
       </section>}
     </div>
   </div>;
