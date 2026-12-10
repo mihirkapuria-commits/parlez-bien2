@@ -256,7 +256,7 @@ async function googleAuthHandler(request, env, path) {
     }
     const existing = await env.DB.prepare("SELECT * FROM students WHERE email = ?").bind(email).first();
     if (existing && !existing.is_active) {
-      return new Response("This account is currently disabled. Please contact the site administrator.", { status: 403, headers: { "Set-Cookie": clearState } });
+      return new Response("This account is currently disabled. Please contact the site administrator.", { status: 403, headers: clearHeaders });
     }
     let userId;
     if (existing) {
