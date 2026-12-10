@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   BookOpen, 
   MessageSquare, 
@@ -34,6 +34,11 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
   onOpenCheckout
 }) => {
   const lang = currentUser.explanationLanguage;
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
+  const trialEnd = currentUser.subscription.trialStartedAt + currentUser.subscription.trialDurationMinutes * 60000;
+  const remaining = Math.max(0, trialEnd - now);
+  const trialClock = `${String(Math.floor(remaining / 3600000)).padStart(2,'0')}:${String(Math.floor((remaining % 3600000) / 60000)).padStart(2,'0')}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2,'0')}`;
 
   const menuItems = [
     { id: 'learning', label: getUIText(lang, 'dashboard') || 'My Learning', icon: BookOpen },
@@ -79,7 +84,8 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
             </span>
           )}
         </div>
-        {!currentUser.subscription.active && (
+        {currentUser.subscription.trialActive && remaining > 0 && currentUser.role !== 'admin' && <div className="text-xs text-slate-300">Time remaining: <span className="font-bold text-amber-300 tabular-nums">{trialClock}</span></div>}
+        {!currentUser.subscription.active && !currentUser.subscription.trialActive && currentUser.role !== 'admin' && (
           <button
             onClick={onOpenCheckout}
             className="w-full py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-xs font-bold shadow-md shadow-red-600/20 transition-all flex items-center justify-center space-x-1.5"
