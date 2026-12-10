@@ -464,7 +464,7 @@ async function geminiHandler(request, env) {
 
   let answer = (result?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
   if (googleResponse?.ok && answer) {
-    const brief = (prompt.replace(/https?:\\/\\/\\S+/g, "").replace(/\\s+/g, " ").trim()).slice(0, 180);
+    const brief = (prompt.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()).slice(0, 180);
     await recordCustomerHistory(env.DB, user.id, "ai_practice", brief ? "Practice topic: " + brief : "AI teacher practice session.", { model: primaryModel });
     return json({ text: answer });
   }
@@ -485,7 +485,7 @@ async function geminiHandler(request, env) {
       if (fallbackResponse.ok) {
         answer = (fallbackResult?.candidates?.[0]?.content?.parts || []).map(part => part.text || "").join("\n").trim();
         if (answer) {
-          const brief = (prompt.replace(/https?:\\/\\/\\S+/g, "").replace(/\\s+/g, " ").trim()).slice(0, 180);
+          const brief = (prompt.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()).slice(0, 180);
           await recordCustomerHistory(env.DB, user.id, "ai_practice", brief ? "Practice topic: " + brief : "AI teacher practice session.", { model: fallbackModel });
           return json({ text: answer });
         }
