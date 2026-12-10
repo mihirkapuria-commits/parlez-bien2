@@ -474,33 +474,44 @@ async function adminHandler(request, env, path) {
       return json({ error: "Only the primary administrator can view or change pricing settings." }, 403);
     }
     if (request.method === "GET") {
-      const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'renewal_price')").all();
-      const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, Number(row.setting_value)]));
+      const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'billing_interval_unit', 'billing_interval_count', 'billing_custom_days')").all();
+      const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, row.setting_value]));
       return json({
-        coursePrice: Number.isFinite(values.course_price) ? values.course_price : 35000,
-        gstRate: Number.isFinite(values.gst_rate) ? values.gst_rate : 18,
-        renewalPrice: Number.isFinite(values.renewal_price) ? values.renewal_price : 15000
+        coursePrice: Number(values.course_price ?? 3500),
+        gstRate: Number(values.gst_rate ?? 18),
+        billingIntervalUnit: values.billing_interval_unit || "year",
+        billingIntervalCount: Number(values.billing_interval_count || 1),
+        billingCustomDays: Number(values.billing_custom_days || 30),
+        planName: "Unlimited Practice"
       });
     }
     const body = await request.json().catch(() => null);
     const coursePrice = Number(body?.coursePrice);
     const gstRate = Number(body?.gstRate);
-    const renewalPrice = Number(body?.renewalPrice);
+    const billingIntervalUnit = String(body?.billingIntervalUnit || "");
+    const billingIntervalCount = Number(body?.billingIntervalCount);
+    const billingCustomDays = Number(body?.billingCustomDays || 30);
+    const allowedUnits = ["hour", "day", "week", "month", "quarter", "year", "custom"];
     if (!Number.isSafeInteger(coursePrice) || coursePrice < 0 || coursePrice > 10000000 ||
         !Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100 ||
-        !Number.isSafeInteger(renewalPrice) || renewalPrice < 0 || renewalPrice > 10000000) {
-      return json({ error: "Enter valid prices in whole rupees and a GST rate between 0% and 100%." }, 400);
+        !allowedUnits.includes(billingIntervalUnit) ||
+        !Number.isSafeInteger(billingIntervalCount) || billingIntervalCount < 1 || billingIntervalCount > 120 ||
+        !Number.isSafeInteger(billingCustomDays) || billingCustomDays < 1 || billingCustomDays > 3650) {
+      return json({ error: "Enter a valid price, billing period and GST rate." }, 400);
     }
     await env.DB.batch([
       env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('course_price', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(coursePrice), now),
       env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('gst_rate', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(gstRate), now),
-      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('renewal_price', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(renewalPrice), now)
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('renewal_price', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(coursePrice), now),
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_interval_unit', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(billingIntervalUnit, now),
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_interval_count', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(billingIntervalCount), now),
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_custom_days', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(billingCustomDays), now)
     ]);
-    await recordAdminActivity(env.DB, admin.email, "pricing_settings_updated", null, { coursePrice, gstRate, renewalPrice });
-    return json({ ok: true, coursePrice, gstRate, renewalPrice });
+    await recordAdminActivity(env.DB, admin.email, "pricing_settings_updated", null, { coursePrice, gstRate, billingIntervalUnit, billingIntervalCount, billingCustomDays });
+    return json({ ok: true, coursePrice, gstRate, billingIntervalUnit, billingIntervalCount, billingCustomDays, planName: "Unlimited Practice" });
   }
 
-  if (path === "/api/admin/second-admin-password" && request.method === "POST")
+  if (path === "/api/admin/second-admin-password" && request.method === "POST") {
     if (String(admin.email).toLowerCase() !== "mihirkapuria@gmail.com") {
       return json({ error: "Only the primary administrator can manage the second administrator password." }, 403);
     }
@@ -624,12 +635,15 @@ export default {
     if (url.pathname === "/api/public/pricing" && request.method === "GET") {
       try {
         await ensureSchema(env.DB);
-        const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'renewal_price')").all();
-        const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, Number(row.setting_value)]));
+        const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'billing_interval_unit', 'billing_interval_count', 'billing_custom_days')").all();
+        const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, row.setting_value]));
         return json({
-          coursePrice: Number.isFinite(values.course_price) ? values.course_price : 35000,
-          gstRate: Number.isFinite(values.gst_rate) ? values.gst_rate : 18,
-          renewalPrice: Number.isFinite(values.renewal_price) ? values.renewal_price : 15000
+          coursePrice: Number(values.course_price ?? 3500),
+          gstRate: Number(values.gst_rate ?? 18),
+          billingIntervalUnit: values.billing_interval_unit || "year",
+          billingIntervalCount: Number(values.billing_interval_count || 1),
+          billingCustomDays: Number(values.billing_custom_days || 30),
+          planName: "Unlimited Practice"
         }, 200, { "Cache-Control": "no-store" });
       } catch (error) {
         return json({ error: "Pricing information is temporarily unavailable." }, 500);
