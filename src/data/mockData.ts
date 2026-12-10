@@ -1,11 +1,14 @@
 import { User, ReadingSentenceItem, SpeakingChallengeItem, WritingTaskItem, ListeningExerciseItem, ExamQuestionItem, CulturalArticle, RecommendedResource, AdminSettings } from '../types';
 
 export const INITIAL_ADMIN_SETTINGS: AdminSettings = {
-  coursePrice: 35000,
+  coursePrice: 3500,
   gstRate: 18,
+  billingIntervalUnit: 'year',
+  billingIntervalCount: 1,
+  billingCustomDays: 30,
   trialDurationMinutes: 5,
-  renewalPrice: 15000,
-  announcement: "Special Canadian Immigration Batch for TEF/TCF Canada starting this Monday! Register now."
+  renewalPrice: 3500,
+  announcement: "Unlimited French practice with your personal AI teacher."
 };
 
 export const MOCK_USERS: User[] = [
