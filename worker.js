@@ -469,7 +469,38 @@ async function adminHandler(request, env, path) {
     .bind(await sha256(token), now).first();
   if (!admin || admin.role !== "admin") return json({ error: "Administrator access is required." }, 403);
 
-  if (path === "/api/admin/second-admin-password" && request.method === "POST") {
+  if (path === "/api/admin/pricing-settings" && (request.method === "GET" || request.method === "POST")) {
+    if (String(admin.email).trim().toLowerCase() !== "mihirkapuria@gmail.com") {
+      return json({ error: "Only the primary administrator can view or change pricing settings." }, 403);
+    }
+    if (request.method === "GET") {
+      const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'renewal_price')").all();
+      const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, Number(row.setting_value)]));
+      return json({
+        coursePrice: Number.isFinite(values.course_price) ? values.course_price : 35000,
+        gstRate: Number.isFinite(values.gst_rate) ? values.gst_rate : 18,
+        renewalPrice: Number.isFinite(values.renewal_price) ? values.renewal_price : 15000
+      });
+    }
+    const body = await request.json().catch(() => null);
+    const coursePrice = Number(body?.coursePrice);
+    const gstRate = Number(body?.gstRate);
+    const renewalPrice = Number(body?.renewalPrice);
+    if (!Number.isSafeInteger(coursePrice) || coursePrice < 0 || coursePrice > 10000000 ||
+        !Number.isFinite(gstRate) || gstRate < 0 || gstRate > 100 ||
+        !Number.isSafeInteger(renewalPrice) || renewalPrice < 0 || renewalPrice > 10000000) {
+      return json({ error: "Enter valid prices in whole rupees and a GST rate between 0% and 100%." }, 400);
+    }
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('course_price', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(coursePrice), now),
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('gst_rate', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(gstRate), now),
+      env.DB.prepare("INSERT INTO app_settings (setting_key, setting_value, updated_at) VALUES ('renewal_price', ?, ?) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at").bind(String(renewalPrice), now)
+    ]);
+    await recordAdminActivity(env.DB, admin.email, "pricing_settings_updated", null, { coursePrice, gstRate, renewalPrice });
+    return json({ ok: true, coursePrice, gstRate, renewalPrice });
+  }
+
+  if (path === "/api/admin/second-admin-password" && request.method === "POST")
     if (String(admin.email).toLowerCase() !== "mihirkapuria@gmail.com") {
       return json({ error: "Only the primary administrator can manage the second administrator password." }, 403);
     }
@@ -588,6 +619,20 @@ export default {
         return json({ status: "ok", database: result?.ok === 1 ? "connected" : "unavailable" });
       } catch (error) {
         return json({ status: "error", database: "unavailable" }, 500);
+      }
+    }
+    if (url.pathname === "/api/public/pricing" && request.method === "GET") {
+      try {
+        await ensureSchema(env.DB);
+        const rows = await env.DB.prepare("SELECT setting_key, setting_value FROM app_settings WHERE setting_key IN ('course_price', 'gst_rate', 'renewal_price')").all();
+        const values = Object.fromEntries((rows.results || []).map(row => [row.setting_key, Number(row.setting_value)]));
+        return json({
+          coursePrice: Number.isFinite(values.course_price) ? values.course_price : 35000,
+          gstRate: Number.isFinite(values.gst_rate) ? values.gst_rate : 18,
+          renewalPrice: Number.isFinite(values.renewal_price) ? values.renewal_price : 15000
+        }, 200, { "Cache-Control": "no-store" });
+      } catch (error) {
+        return json({ error: "Pricing information is temporarily unavailable." }, 500);
       }
     }
     if (url.pathname === "/api/gemini") {
