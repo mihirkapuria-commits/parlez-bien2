@@ -1,18 +1,27 @@
 import React from 'react';
 import { Sparkles, Mic, BookOpen, PenTool, Headphones, Award, Globe, CheckCircle2, ShieldCheck, ArrowRight, Play, Star } from 'lucide-react';
-import { ExplanationLanguage } from '../types';
+import { ExplanationLanguage, AdminSettings } from '../types';
 
 interface LandingHomepageProps {
   onOpenAuth: (mode: 'login' | 'register') => void;
   onOpenCheckout: () => void;
   currentLang: ExplanationLanguage;
+  adminSettings: AdminSettings;
 }
 
 export const LandingHomepage: React.FC<LandingHomepageProps> = ({
   onOpenAuth,
   onOpenCheckout,
-  currentLang
+  currentLang,
+  adminSettings
 }) => {
+  const intervalUnit = adminSettings.billingIntervalUnit || 'year';
+  const intervalCount = Math.max(1, Number(adminSettings.billingIntervalCount || 1));
+  const customDays = Math.max(1, Number(adminSettings.billingCustomDays || 30));
+  const periodLabel = intervalUnit === 'custom'
+    ? `${customDays} days`
+    : `${intervalCount > 1 ? intervalCount + ' ' : ''}${intervalUnit}${intervalCount > 1 ? 's' : ''}`;
+
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 selection:bg-indigo-600 selection:text-white">
       
@@ -49,14 +58,14 @@ export const LandingHomepage: React.FC<LandingHomepageProps> = ({
                 onClick={onOpenCheckout}
                 className="w-full sm:w-auto px-8 py-4 rounded-2xl bg-slate-900 hover:bg-slate-800 text-slate-200 font-bold text-base border border-slate-700 hover:border-indigo-500/50 transition-all flex items-center justify-center space-x-2"
               >
-                <span>Full Access (₹35,000 + GST)</span>
+                <span>Unlimited Practice (₹{adminSettings.coursePrice.toLocaleString('en-IN')} / {periodLabel})</span>
               </button>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-6 pt-6 text-xs text-slate-400 font-medium">
               <div className="flex items-center space-x-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                <span>3 Years Full Course Validity</span>
+                <span>Access for {periodLabel}</span>
               </div>
               <div className="flex items-center space-x-1.5">
                 <CheckCircle2 className="w-4 h-4 text-emerald-400" />
@@ -192,31 +201,31 @@ export const LandingHomepage: React.FC<LandingHomepageProps> = ({
               Simple, Transparent Pricing
             </h2>
             <p className="text-slate-400 text-base">
-              Get full uninhibited access to all 12 modules and AI teacher for 3 full years.
+              Get unlimited practice with your personal AI teacher for the subscription period.
             </p>
           </div>
 
           <div className="max-w-lg mx-auto bg-slate-900 border-2 border-indigo-500/50 rounded-3xl shadow-2xl p-8 sm:p-10 relative overflow-hidden">
             <div className="absolute top-0 right-0 bg-gradient-to-l from-indigo-600 to-blue-600 text-white text-xs font-bold px-4 py-1.5 rounded-bl-2xl">
-              BEST VALUE • 3 YEARS
+              UNLIMITED PRACTICE
             </div>
 
             <div className="space-y-6">
               <div>
-                <span className="text-xs font-semibold text-indigo-400 uppercase tracking-widest">Full Immersion Plan</span>
-                <h3 className="text-3xl font-black text-white mt-1">ParlezBien Complete</h3>
+                <span className="text-xs font-semibold text-indigo-400 uppercase tracking-widest">AI French Teacher Subscription</span>
+                <h3 className="text-3xl font-black text-white mt-1">Unlimited Practice</h3>
                 <p className="text-slate-400 text-sm mt-2">Designed for Indian professionals targeting TEF/TCF Canada immigration.</p>
               </div>
 
               <div className="py-4 border-y border-slate-800 flex items-baseline space-x-2">
-                <span className="text-4xl sm:text-5xl font-black text-white">₹35,000</span>
-                <span className="text-slate-400 text-sm">+ applicable GST (18%)</span>
+                <span className="text-4xl sm:text-5xl font-black text-white">₹{adminSettings.coursePrice.toLocaleString('en-IN')}</span>
+                <span className="text-slate-400 text-sm">/ {periodLabel} + GST ({adminSettings.gstRate}%)</span>
               </div>
 
               <ul className="space-y-3.5 text-sm text-slate-300">
                 <li className="flex items-center space-x-3">
                   <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
-                  <span>3 Years Full Access (36 Months)</span>
+                  <span>Access for {periodLabel}</span>
                 </li>
                 <li className="flex items-center space-x-3">
                   <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0" />
@@ -271,7 +280,7 @@ export const LandingHomepage: React.FC<LandingHomepageProps> = ({
               },
               {
                 q: "How long is the access valid after purchase?",
-                a: "The full course subscription provides 3 years (36 months) of unrestricted access to all current and future modules, mock examinations, and AI teacher sessions."
+                a: `The Unlimited Practice subscription provides access for ${periodLabel}, including the AI teacher, lessons, and available practice modules.`
               },
               {
                 q: "Is there a free trial?",
