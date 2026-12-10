@@ -70,8 +70,24 @@ async function ensureSchema(db) {
         throw new Error("The students table is missing required id/email columns; manual data-preserving repair is required.");
       }
 
-      await db.prepare(`INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at)
-        VALUES ('trial_duration_minutes', '5', unixepoch())`).run();
+      // First-time migration to the Unlimited Practice subscription model.
+      // If no billing interval exists, replace the previous demonstration prices with the requested launch price.
+      const billingIntervalExists = await db.prepare("SELECT setting_key FROM app_settings WHERE setting_key = 'billing_interval_unit'").first();
+      if (!billingIntervalExists) {
+        await db.batch([
+          db.prepare("UPDATE app_settings SET setting_value = '3500', updated_at = unixepoch() WHERE setting_key = 'course_price'"),
+          db.prepare("UPDATE app_settings SET setting_value = '3500', updated_at = unixepoch() WHERE setting_key = 'renewal_price'")
+        ]);
+      }
+      await db.batch([
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('trial_duration_minutes', '5', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('course_price', '3500', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('renewal_price', '3500', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('gst_rate', '18', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_interval_unit', 'year', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_interval_count', '1', unixepoch())"),
+        db.prepare("INSERT OR IGNORE INTO app_settings (setting_key, setting_value, updated_at) VALUES ('billing_custom_days', '30', unixepoch())")
+      ]);
     })().catch((error) => {
       schemaReady = undefined;
       console.error("ParlezBien database schema initialization failed:", error?.stack || error?.message || String(error));
