@@ -175,6 +175,11 @@ async function googleAuthHandler(request, env, path) {
       prompt: "select_account"
     });
     const headers = new Headers({ "Location": "https://accounts.google.com/o/oauth2/v2/auth?" + params.toString() });
+    // Remove cookies created by the previous narrower-path implementation.
+    // Browsers can otherwise send duplicate cookie names, and the stale PKCE
+    // verifier may be selected before the new root-scoped value.
+    headers.append("Set-Cookie", "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
+    headers.append("Set-Cookie", "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
     headers.append("Set-Cookie", "pb_google_state=" + state + "." + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
     headers.append("Set-Cookie", "pb_google_verifier=" + verifier + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
     return new Response(null, { status: 302, headers });
@@ -185,11 +190,13 @@ async function googleAuthHandler(request, env, path) {
     const [savedStateValue, savedNonce] = savedState.split(".");
     const code = url.searchParams.get("code") || "";
     const verifier = readCookie(request, "pb_google_verifier") || "";
-    const clearState = "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
-    const clearVerifier = "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0";
     const clearHeaders = new Headers();
-    clearHeaders.append("Set-Cookie", clearState);
-    clearHeaders.append("Set-Cookie", clearVerifier);
+    // Clear both the current root-scoped cookies and any legacy path-scoped
+    // cookies left behind by earlier deployments.
+    clearHeaders.append("Set-Cookie", "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+    clearHeaders.append("Set-Cookie", "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0");
+    clearHeaders.append("Set-Cookie", "pb_google_state=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
+    clearHeaders.append("Set-Cookie", "pb_google_verifier=; HttpOnly; Secure; SameSite=Lax; Path=/api/auth/google; Max-Age=0");
     if (!state || !savedStateValue || state !== savedStateValue || !savedNonce || !code || !verifier) {
       return new Response("Google sign-in could not be verified. Please try again.", { status: 400, headers: clearHeaders });
     }
@@ -217,7 +224,7 @@ async function googleAuthHandler(request, env, path) {
         error_description: oauthDescription
       });
       return new Response(
-        "Google sign-in failed (" + oauthError + "). Please restart sign-in. If this continues, share this error code with the administrator.",
+        "Google sign-in failed (" + oauthError + (oauthDescription ? ": " + oauthDescription : "") + "). Please restart sign-in.",
         { status: 401, headers: clearHeaders }
       );
     }
