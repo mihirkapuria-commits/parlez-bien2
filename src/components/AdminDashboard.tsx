@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Shield, Users, CreditCard, Clock3, RefreshCw, X, BookOpen, Bot, Settings, FileText } from 'lucide-react';
+import { Shield, Users, CreditCard, Clock3, RefreshCw, X, BookOpen, Bot, Settings, FileText, Trash2 } from 'lucide-react';
 import { User, AdminSettings } from '../types';
 import { askGemini } from '../utils/geminiClient';
 
@@ -17,6 +17,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
   const [overview, setOverview] = useState<Overview | null>(null);
   const [students, setStudents] = useState<User[]>([]);
   const [activities, setActivities] = useState<AdminActivity[]>([]);
+  const [deletingActivityId, setDeletingActivityId] = useState<string | null>(null);
+  const [deletingAllActivities, setDeletingAllActivities] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [secondAdminPassword, setSecondAdminPassword] = useState('');
@@ -57,6 +59,37 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Unable to load administrator activity.');
     } finally { setLoading(false); }
+  };
+
+  const deleteActivity = async (id: string) => {
+    if (!window.confirm('Delete this activity entry? This cannot be undone.')) return;
+    setDeletingActivityId(id); setError('');
+    try {
+      const response = await fetch('/api/admin/activity/delete', {
+        method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id })
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not delete this activity entry.');
+      setActivities(current => current.filter(item => item.id !== id));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to delete this activity entry.');
+    } finally { setDeletingActivityId(null); }
+  };
+
+  const deleteAllActivities = async () => {
+    if (!window.confirm('Delete ALL administrator activity entries? This cannot be undone.')) return;
+    setDeletingAllActivities(true); setError('');
+    try {
+      const response = await fetch('/api/admin/activity/delete-all', {
+        method: 'POST', credentials: 'include'
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || 'Could not clear the activity log.');
+      setActivities([]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Unable to clear the activity log.');
+    } finally { setDeletingAllActivities(false); }
   };
 
   useEffect(() => {
@@ -149,8 +182,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({ isOpen, onClose 
       {tab==='students' && <section><h2 className="text-2xl font-bold mb-5">Student directory</h2><div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Name','Email','Learning goal','Level','Account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{students.map(s=><tr key={s.id} className="border-t border-slate-800"><td className="p-3 font-medium">{s.name}</td><td className="p-3 text-slate-300">{s.email}</td><td className="p-3">{s.objective.replace('_',' ').toUpperCase()}</td><td className="p-3">{s.proficiency}</td><td className="p-3">{s.subscription.active?'Paid':s.subscription.trialActive?'Trial':'Expired / free'}</td></tr>)}</tbody></table>{!loading && students.length===0 && <p className="p-5 text-slate-400">No student accounts have been registered yet.</p>}</div></section>}
       {tab==='courses' && <section><h2 className="text-2xl font-bold mb-3">Course and lesson structure</h2><p className="text-slate-400 mb-5">The student pathway is organised by CEFR level, with a separate exam-preparation route.</p><div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">{['A1 — Beginner','A2 — Elementary','B1 — Intermediate','B2 — Upper intermediate','C1 — Advanced','C2 — Proficiency','TEF Canada preparation','TCF Canada preparation'].map(x=><div key={x} className="p-4 rounded-xl bg-slate-900 border border-slate-800"><BookOpen className="text-indigo-300 mb-2"/><p className="font-semibold">{x}</p><p className="text-xs text-slate-500 mt-1">Curriculum structure ready for lesson authoring</p></div>)}</div></section>}
       {tab==='ai' && <section><h2 className="text-2xl font-bold mb-3">Gemini AI</h2><p className="text-slate-300">Gemini requests are sent through the secure Cloudflare Worker. The API key is never sent to the browser.</p><p className="text-sm text-slate-400 mt-2">Model: Gemini 2.5 Flash</p><div className="mt-5 flex flex-wrap items-center gap-3"><button onClick={testGeminiConnection} disabled={geminiTesting} className="px-5 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 font-semibold text-sm">{geminiTesting ? 'Testing Gemini…' : 'Test Gemini Connection'}</button>{geminiTestResult && <p className="text-sm text-slate-200">{geminiTestResult}</p>}</div><p className="text-xs text-slate-500 mt-4">If the test reports that Gemini is not configured, add GEMINI_API_KEY under Cloudflare Worker → Settings → Variables and Secrets → Secrets.</p></section>}
-      {tab==='activity' && <section><div className="flex items-center justify-between gap-3 mb-5"><div><h2 className="text-2xl font-bold">Administrator activity log</h2><p className="text-sm text-slate-400 mt-1">Login, logout and sensitive administrator actions. Times are shown in your browser's local time.</p></div><button onClick={loadActivity} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm">Refresh log</button></div>
-        <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account'].map(h=><th key={h} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
+      {tab==='activity' && <section><div className="flex flex-wrap items-center justify-between gap-3 mb-5"><div><h2 className="text-2xl font-bold">Administrator activity log</h2><p className="text-sm text-slate-400 mt-1">Login, logout and sensitive administrator actions. Times are shown in your browser's local time.</p></div><div className="flex flex-wrap gap-2"><button onClick={loadActivity} disabled={loading} className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-50 text-sm">Refresh log</button><button onClick={deleteAllActivities} disabled={activities.length===0 || deletingAllActivities || !!deletingActivityId} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-red-700 hover:bg-red-600 disabled:opacity-50 text-sm"><Trash2 size={15}/>{deletingAllActivities ? 'Deleting…' : 'Delete all'}</button></div></div>
+        <div className="overflow-x-auto rounded-2xl border border-slate-800"><table className="w-full text-sm text-left"><thead className="bg-slate-900 text-slate-400"><tr>{['Date & time','Administrator','Activity','Related account',''].map((h,i)=><th key={i} className="p-3">{h}</th>)}</tr></thead><tbody>{activities.map(item=><tr key={item.id} className="border-t border-slate-800"><td className="p-3 whitespace-nowrap">{new Date(item.created_at).toLocaleString()}</td><td className="p-3">{item.actor_email}</td><td className="p-3">{item.action.replaceAll('_',' ')}</td><td className="p-3">{item.target_email || '—'}</td><td className="p-3 text-right"><button onClick={()=>deleteActivity(item.id)} disabled={!!deletingActivityId || deletingAllActivities} aria-label="Delete activity entry" title="Delete entry" className="inline-flex items-center gap-1 rounded-lg px-3 py-2 text-red-300 hover:bg-red-950 disabled:opacity-50 text-xs"><Trash2 size={14}/>{deletingActivityId===item.id ? 'Deleting…' : 'Delete'}</button></td></tr>)}</tbody></table>{!loading && activities.length===0 && <p className="p-5 text-slate-400">No administrator activity has been recorded yet.</p>}</div>
       </section>}
       {tab==='settings' && <section><h2 className="text-2xl font-bold mb-5">Platform settings</h2>
         <div className="max-w-xl p-5 rounded-2xl bg-slate-900 border border-slate-800 mb-5">
