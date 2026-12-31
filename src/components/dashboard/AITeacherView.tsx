@@ -76,6 +76,9 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const [now, setNow] = useState(Date.now());
   const recognitionRef = useRef<RecognitionLike | null>(null);
   const lastSpokenRef = useRef('');
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null);
+  const speechRequestRef = useRef(0);
+  const speechTimerRef = useRef<number | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -87,6 +90,8 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
       window.clearInterval(timer);
+      if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
+      speechRequestRef.current += 1;
       window.speechSynthesis?.removeEventListener('voiceschanged', loadVoices);
       recognitionRef.current?.stop();
       window.speechSynthesis?.cancel();
@@ -107,7 +112,12 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       setSpeechError('Speech playback is not supported by this browser.');
       return;
     }
+    const requestId = ++speechRequestRef.current;
+    if (speechTimerRef.current !== null) window.clearTimeout(speechTimerRef.current);
     window.speechSynthesis.cancel();
+    utteranceRef.current = null;
+    setTeacherSpeaking(false);
+    setTeacherPaused(false);
     lastSpokenRef.current = text;
     const voices = availableVoices.length ? availableVoices : window.speechSynthesis.getVoices();
     const matching = language === 'fr'
@@ -127,10 +137,31 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       utterance.lang = language === 'fr' ? 'fr-FR' : 'en-US';
     }
     utterance.rate = language === 'fr' ? 0.82 : 0.9;
-    utterance.onstart = () => { setTeacherSpeaking(true); setTeacherPaused(false); };
-    utterance.onend = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
-    utterance.onerror = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
-    window.speechSynthesis.speak(utterance);
+    utterance.onstart = () => {
+      if (requestId !== speechRequestRef.current) return;
+      utteranceRef.current = utterance;
+      setTeacherSpeaking(true);
+      setTeacherPaused(false);
+    };
+    utterance.onend = () => {
+      if (requestId !== speechRequestRef.current) return;
+      utteranceRef.current = null;
+      setTeacherSpeaking(false);
+      setTeacherPaused(false);
+    };
+    utterance.onerror = () => {
+      if (requestId !== speechRequestRef.current) return;
+      utteranceRef.current = null;
+      setTeacherSpeaking(false);
+      setTeacherPaused(false);
+    };
+    utteranceRef.current = utterance;
+    // Chrome can ignore a new utterance immediately after cancel(); a short flush avoids that race.
+    speechTimerRef.current = window.setTimeout(() => {
+      if (requestId !== speechRequestRef.current) return;
+      window.speechSynthesis.speak(utterance);
+      speechTimerRef.current = null;
+    }, 100);
     if (language === 'en' && !frenchAccentEnglish) {
       setSpeechError('Your device does not currently offer a French-accented English voice. I am using its best available English voice for now.');
     } else {
@@ -142,17 +173,23 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const speakEnglish = (text: string) => speakWithVoice(text, 'en');
 
   const stopTeacher = () => {
+    speechRequestRef.current += 1;
+    if (speechTimerRef.current !== null) {
+      window.clearTimeout(speechTimerRef.current);
+      speechTimerRef.current = null;
+    }
+    utteranceRef.current = null;
     window.speechSynthesis?.cancel();
     setTeacherSpeaking(false);
     setTeacherPaused(false);
   };
 
   const pauseTeacher = () => {
-    if (!('speechSynthesis' in window)) return;
-    if (window.speechSynthesis.paused) {
+    if (!('speechSynthesis' in window) || !utteranceRef.current) return;
+    if (window.speechSynthesis.paused || teacherPaused) {
       window.speechSynthesis.resume();
       setTeacherPaused(false);
-    } else if (window.speechSynthesis.speaking) {
+    } else {
       window.speechSynthesis.pause();
       setTeacherPaused(true);
     }
@@ -317,7 +354,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <p className="text-xl sm:text-2xl font-semibold text-slate-900 leading-relaxed">{step.french}</p>
                   <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => speakFrench(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Repeat pronunciation</button>
+                    <button type="button" onClick={() => { setTeacherEnabled(true); speakFrench(step.french); }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Repeat French sentence</button>
                     <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
                     <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
                   </div>
@@ -328,7 +365,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <h3 className="font-bold text-slate-800 mb-3">Understand each French word</h3>
                   <div className="divide-y divide-slate-100">
                     {step.words.map((word, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-2.5 text-sm">
-                      <span className="font-semibold text-indigo-700">{word.french}</span><span className="text-slate-600">{word.english}</span>
+                      <span className="flex items-center gap-2 font-semibold text-indigo-700">{word.french}<button type="button" onClick={() => { setTeacherEnabled(true); speakFrench(word.french); }} aria-label={`Hear ${word.french} in French`} title={`Hear ${word.french}`} className="rounded-md p-1 text-indigo-600 hover:bg-indigo-50"><Volume2 size={14}/></button></span><span className="text-slate-600">{word.english}</span>
                     </div>)}
                   </div>
                   <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>Teacher’s tip:</strong> {step.explanation}</p>
