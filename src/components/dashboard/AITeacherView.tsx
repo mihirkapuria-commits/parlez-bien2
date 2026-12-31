@@ -70,6 +70,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const [teacherSpeaking, setTeacherSpeaking] = useState(false);
   const [teacherEnabled, setTeacherEnabled] = useState(true);
   const [voiceSupported, setVoiceSupported] = useState(false);
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [speechError, setSpeechError] = useState('');
   const [stepNumber, setStepNumber] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -80,9 +81,13 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   useEffect(() => {
     const speechWindow = window as SpeechWindow;
     setVoiceSupported(Boolean(speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition));
+    const loadVoices = () => setAvailableVoices(window.speechSynthesis?.getVoices() || []);
+    loadVoices();
+    window.speechSynthesis?.addEventListener('voiceschanged', loadVoices);
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => {
       window.clearInterval(timer);
+      window.speechSynthesis?.removeEventListener('voiceschanged', loadVoices);
       recognitionRef.current?.stop();
       window.speechSynthesis?.cancel();
     };
@@ -94,21 +99,47 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const remaining = Math.max(0, trialEnd - now);
   const trialClock = `${String(Math.floor(remaining / 3600000)).padStart(2,'0')}:${String(Math.floor((remaining % 3600000) / 60000)).padStart(2,'0')}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2,'0')}`;
 
-  const speakText = (text: string) => {
+  const femaleVoice = (voice: SpeechSynthesisVoice) =>
+    /female|woman|julie|amelie|audrey|marie|celine|hortense|denise|zira|samantha|victoria|ava|susan/i.test(voice.name);
+
+  const speakWithVoice = (text: string, language: 'fr' | 'en') => {
     if (!('speechSynthesis' in window)) {
       setSpeechError('Speech playback is not supported by this browser.');
       return;
     }
     window.speechSynthesis.cancel();
     lastSpokenRef.current = text;
+    const voices = availableVoices.length ? availableVoices : window.speechSynthesis.getVoices();
+    const matching = language === 'fr'
+      ? voices.filter(voice => voice.lang.toLowerCase().startsWith('fr'))
+      : voices.filter(voice => voice.lang.toLowerCase().startsWith('en'));
+    const frenchAccentEnglish = language === 'en'
+      ? matching.find(voice => /en[-_]fr/i.test(voice.lang) || /french.*english|english.*french/i.test(voice.name))
+      : undefined;
+    const selectedVoice = language === 'fr'
+      ? (matching.find(femaleVoice) || matching[0])
+      : (frenchAccentEnglish || matching.find(femaleVoice) || matching[0]);
     const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = 'fr-FR';
-    utterance.rate = 0.82;
+    if (selectedVoice) {
+      utterance.voice = selectedVoice;
+      utterance.lang = selectedVoice.lang;
+    } else {
+      utterance.lang = language === 'fr' ? 'fr-FR' : 'en-US';
+    }
+    utterance.rate = language === 'fr' ? 0.82 : 0.9;
     utterance.onstart = () => { setTeacherSpeaking(true); setTeacherPaused(false); };
     utterance.onend = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
     utterance.onerror = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
     window.speechSynthesis.speak(utterance);
+    if (language === 'en' && !frenchAccentEnglish) {
+      setSpeechError('Your device does not currently offer a French-accented English voice. I am using its best available English voice for now.');
+    } else {
+      setSpeechError('');
+    }
   };
+
+  const speakFrench = (text: string) => speakWithVoice(text, 'fr');
+  const speakEnglish = (text: string) => speakWithVoice(text, 'en');
 
   const stopTeacher = () => {
     window.speechSynthesis?.cancel();
@@ -139,7 +170,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       const lesson = parseLesson(raw);
       setStep(lesson);
       setStepNumber(1);
-      if (teacherEnabled) speakText(lesson.french);
+      if (teacherEnabled) speakFrench(lesson.french);
     } catch (error) {
       setSpeechError(error instanceof Error ? error.message : 'The lesson could not be loaded. Please try again.');
     } finally { setLoading(false); }
@@ -153,6 +184,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     try {
       const result = await askGemini('Student attempt: ' + answer, systemInstruction);
       setFeedback(result);
+      speakEnglish(result);
     } catch (error) {
       setSpeechError(error instanceof Error ? error.message : 'I could not check that answer. Please try again.');
     } finally { setLoading(false); }
@@ -169,7 +201,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       const lesson = parseLesson(raw);
       setStep(lesson);
       setStepNumber(n => n + 1);
-      if (teacherEnabled) speakText(lesson.french);
+      if (teacherEnabled) speakFrench(lesson.french);
     } catch (error) {
       setSpeechError(error instanceof Error ? error.message : 'The next sentence could not be loaded.');
     } finally { setLoading(false); }
@@ -279,7 +311,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <p className="text-xl sm:text-2xl font-semibold text-slate-900 leading-relaxed">{step.french}</p>
                   <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => speakText(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Play French sentence</button>
+                    <button type="button" onClick={() => speakFrench(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Play French sentence</button>
                     <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
                     <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
                   </div>
@@ -307,7 +339,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                     <button type="button" onClick={submitAnswer} disabled={!studentAnswer.trim() || loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"><Send size={16}/> Check my French</button>
                   </div>
                   <p className="text-xs text-slate-500 mt-2">{listening ? 'Microphone is on. Click Stop microphone when you have finished speaking.' : 'The microphone is off. It only starts when you click Start microphone.'}</p>
-                  {feedback && <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4 text-sm leading-relaxed whitespace-pre-wrap"><strong className="block text-emerald-800 mb-1">Teacher’s feedback</strong>{feedback}</div>}
+                  {feedback && <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4 text-sm leading-relaxed whitespace-pre-wrap"><strong className="block text-emerald-800 mb-1">Teacher’s feedback</strong>{feedback}<button type="button" onClick={() => speakEnglish(feedback)} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Volume2 size={14}/> Hear explanation again</button></div>}
                 </div>
                 <div className="flex justify-end">
                   <button type="button" onClick={() => void nextStep()} disabled={loading || !feedback} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">
@@ -323,12 +355,12 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
           <aside className="space-y-5">
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
               <div className="flex items-center gap-2 text-indigo-700 font-bold"><Headphones size={18}/> Your voice controls</div>
-              <p className="text-sm text-slate-600 mt-2">You are in control. The teacher and student microphone never need to run continuously.</p>
+              <p className="text-sm text-slate-600 mt-2">A gentle female-style voice is selected when your device provides one. French sentences use a French voice; corrections are spoken in English, using a French-accented English voice if installed. You control playback.</p>
               <div className="mt-4 space-y-3 text-sm">
                 <div className="rounded-xl bg-slate-50 p-3">
-                  <strong className="text-slate-800">AI teacher voice</strong>
+                  <strong className="text-slate-800">AI teacher voice</strong><p className="text-xs text-slate-500 mt-1">French lesson: French voice · Mistake explanations: English voice with French accent when available.</p>
                   <div className="flex flex-wrap gap-2 mt-2">
-                    <button type="button" onClick={() => { setTeacherEnabled(true); if (step) speakText(step.french); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Play size={13} className="inline mr-1"/> Start teacher</button>
+                    <button type="button" onClick={() => { setTeacherEnabled(true); if (step) speakFrench(step.french); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Play size={13} className="inline mr-1"/> Start teacher</button>
                     <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-40"><Pause size={13} className="inline mr-1"/> Pause / resume</button>
                     <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"><Square size={12} className="inline mr-1"/> Stop teacher</button>
                   </div>
