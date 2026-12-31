@@ -247,7 +247,9 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       const lesson = parseLesson(raw);
       setStep(lesson);
       setStepNumber(n => n + 1);
-      if (teacherEnabled) speakFrench(lesson.french);
+      // Moving to the next sentence always starts the teacher automatically.
+      setTeacherEnabled(true);
+      speakFrench(lesson.french);
     } catch (error) {
       setSpeechError(error instanceof Error ? error.message : 'The next sentence could not be loaded.');
     } finally { setLoading(false); }
