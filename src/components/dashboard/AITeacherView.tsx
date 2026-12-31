@@ -156,6 +156,8 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       setTeacherPaused(false);
     };
     utteranceRef.current = utterance;
+    setTeacherSpeaking(true);
+    setTeacherPaused(false);
     // Chrome can ignore a new utterance immediately after cancel(); a short flush avoids that race.
     speechTimerRef.current = window.setTimeout(() => {
       if (requestId !== speechRequestRef.current) return;
@@ -185,14 +187,21 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   };
 
   const pauseTeacher = () => {
-    if (!('speechSynthesis' in window) || !utteranceRef.current) return;
+    if (!('speechSynthesis' in window)) return;
     if (window.speechSynthesis.paused || teacherPaused) {
       window.speechSynthesis.resume();
       setTeacherPaused(false);
-    } else {
+      return;
+    }
+    if (utteranceRef.current || window.speechSynthesis.speaking || window.speechSynthesis.pending) {
       window.speechSynthesis.pause();
       setTeacherPaused(true);
     }
+  };
+
+  const stopTeacherPlayback = () => {
+    stopTeacher();
+    setTeacherEnabled(false);
   };
 
   const startLesson = async (nextTopic = topic) => {
@@ -355,8 +364,8 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" onClick={() => { setTeacherEnabled(true); speakFrench(step.french); }} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Repeat French sentence</button>
-                    <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
-                    <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
+                    <button type="button" onClick={stopTeacherPlayback} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
+                    <button type="button" onClick={pauseTeacher} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
                   </div>
                   <p className="text-xs text-slate-500 mt-2">{teacherSpeaking ? (teacherPaused ? 'Teacher is paused.' : 'Teacher is speaking. You can pause or stop at any time.') : 'Teacher audio is stopped. Press Play whenever you want to hear the sentence.'}</p>
                 </div>
@@ -404,8 +413,8 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <strong className="text-slate-800">AI teacher voice</strong><p className="text-xs text-slate-500 mt-1">French lesson: French voice · Mistake explanations: English voice with French accent when available.</p>
                   <div className="flex flex-wrap gap-2 mt-2">
                     <button type="button" onClick={() => { setTeacherEnabled(true); if (step) speakFrench(step.french); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Play size={13} className="inline mr-1"/> Start teacher</button>
-                    <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-40"><Pause size={13} className="inline mr-1"/> Pause / resume</button>
-                    <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"><Square size={12} className="inline mr-1"/> Stop teacher</button>
+                    <button type="button" onClick={pauseTeacher} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold hover:bg-slate-100"><Pause size={13} className="inline mr-1"/> Pause / resume</button>
+                    <button type="button" onClick={stopTeacherPlayback} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"><Square size={12} className="inline mr-1"/> Stop teacher</button>
                   </div>
                   <p className="text-xs text-slate-500 mt-2">{teacherEnabled ? 'Teacher voice is enabled; it speaks when you start a lesson or play a sentence.' : 'Teacher voice is stopped. Click Start teacher whenever you want audio again.'}</p>
                 </div>
