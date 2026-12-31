@@ -63,6 +63,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
   const [topic, setTopic] = useState(TOPICS[0]);
   const [step, setStep] = useState<LessonStep | null>(null);
   const [studentAnswer, setStudentAnswer] = useState('');
+  const [voiceTranscript, setVoiceTranscript] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
@@ -209,6 +210,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setSpeechError('');
     setFeedback('');
     setStudentAnswer('');
+    setVoiceTranscript(false);
     stopTeacher();
     const systemInstruction = `You are a patient, excellent French teacher for a learner at CEFR ${currentUser.proficiency || 'A1'}. Explain in simple English. Teach in tiny daily-life steps, never overwhelm the learner. Return ONLY valid JSON, no markdown, with this exact shape: {"french":"one natural everyday French sentence","english":"accurate, simple English translation","words":[{"french":"word or short expression in the same order","english":"meaning in this sentence"}],"question":"one simple instruction asking the learner to say the French sentence","expectedFrench":"the complete correct French sentence","explanation":"one short helpful explanation in simple English"}. Use ${nextTopic} as the conversation context. Choose a sentence suitable for ${currentUser.proficiency || 'A1'} and explain every meaningful French word or expression. Do not add extra sentences. `;
     try {
@@ -240,6 +242,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setLoading(true);
     setFeedback('');
     setStudentAnswer('');
+    setVoiceTranscript(false);
     stopTeacher();
     const systemInstruction = `You are a patient French teacher. Learner level ${currentUser.proficiency || 'A1'}. Explain all meanings in simple English. Return ONLY valid JSON with keys french, english, words (array of french/english pairs), question, expectedFrench, explanation. Create exactly ONE new everyday French sentence for topic "${topic}", slightly building on the previous lesson sentence "${step?.expectedFrench || ''}". Translate into simple English and explain each meaningful word or expression. Ask the learner to say the complete French sentence. No markdown and no extra text.`;
     try {
@@ -276,7 +279,10 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
         .join(' ')
         .replace(/\\s+/g, ' ')
         .trim();
-      if (transcript) setStudentAnswer(transcript);
+      if (transcript) {
+        setStudentAnswer(transcript);
+        setVoiceTranscript(true);
+      }
     };
     recognition.onerror = event => {
       setListening(false);
@@ -386,7 +392,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <h3 className="font-bold text-slate-800">Now it is your turn</h3>
                   <p className="text-sm text-slate-600 mt-1">{step.question}</p>
                   <div className="flex flex-col sm:flex-row gap-2 mt-4">
-                    <input value={studentAnswer} onChange={event => setStudentAnswer(event.target.value)} placeholder="Your French sentence will appear here…" className={`flex-1 min-w-0 rounded-xl border px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-300 ${listening ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-amber-50/60'}`}/>
+                    <input value={studentAnswer} onChange={event => { setStudentAnswer(event.target.value); setVoiceTranscript(false); }} placeholder="Your French sentence will appear here…" className={`flex-1 min-w-0 rounded-xl border px-4 py-3 text-sm text-slate-800 placeholder:text-slate-500 focus:outline-none focus:ring-2 focus:ring-yellow-300 ${listening ? 'border-yellow-400 bg-yellow-100 ring-2 ring-yellow-200' : voiceTranscript ? 'border-yellow-300 bg-yellow-50' : 'border-slate-200 bg-slate-50'}`}/>
                     {voiceSupported && <button type="button" onClick={listening ? stopListening : startListening} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${listening ? 'bg-rose-600 text-white' : 'bg-white border border-emerald-200 text-emerald-800'}`}>
                       {listening ? <Square size={16}/> : <Mic size={16}/>} {listening ? 'Stop microphone' : 'Start microphone'}
                     </button>}
