@@ -4,7 +4,7 @@ import { askGemini } from '../../utils/geminiClient';
 import { Mic, Volume2, Square, Play, Pause, MessageCircle, Languages, Headphones, Send, RefreshCw, BookOpen, ChevronRight } from 'lucide-react';
 
 interface AITeacherViewProps { currentUser: User; }
-type RecognitionResult = { transcript: string };
+type RecognitionResult = { transcript: string; isFinal?: boolean };
 type RecognitionEvent = { results: ArrayLike<ArrayLike<RecognitionResult>> };
 type RecognitionLike = {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -221,7 +221,13 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     recognition.interimResults = true;
     recognition.continuous = true;
     recognition.onresult = event => {
-      const transcript = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+      // Include both confirmed words and the browser's live, in-progress words.
+      const transcript = Array.from(event.results)
+        .map(result => result[0]?.transcript?.trim() || '')
+        .filter(Boolean)
+        .join(' ')
+        .replace(/\\s+/g, ' ')
+        .trim();
       if (transcript) setStudentAnswer(transcript);
     };
     recognition.onerror = event => {
@@ -311,7 +317,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <p className="text-xl sm:text-2xl font-semibold text-slate-900 leading-relaxed">{step.french}</p>
                   <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
-                    <button type="button" onClick={() => speakFrench(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Play French sentence</button>
+                    <button type="button" onClick={() => speakFrench(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Repeat pronunciation</button>
                     <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
                     <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
                   </div>
@@ -338,7 +344,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                     </button>}
                     <button type="button" onClick={submitAnswer} disabled={!studentAnswer.trim() || loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"><Send size={16}/> Check my French</button>
                   </div>
-                  <p className="text-xs text-slate-500 mt-2">{listening ? 'Microphone is on. Click Stop microphone when you have finished speaking.' : 'The microphone is off. It only starts when you click Start microphone.'}</p>
+                  <p className="text-xs text-slate-500 mt-2">{listening ? 'Microphone is on. Click Stop microphone when you have finished speaking.' : 'The microphone is off. Click Start microphone, speak in French, and your words should appear in the yellow box as the browser recognises them. Click Stop when finished.'}</p>
                   {feedback && <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4 text-sm leading-relaxed whitespace-pre-wrap"><strong className="block text-emerald-800 mb-1">Teacher’s feedback</strong>{feedback}<button type="button" onClick={() => speakEnglish(feedback)} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Volume2 size={14}/> Hear explanation again</button></div>}
                 </div>
                 <div className="flex justify-end">
