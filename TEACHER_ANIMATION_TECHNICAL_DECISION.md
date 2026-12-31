@@ -9,9 +9,10 @@ Status: research gate; no unlicensed animation weights are approved for producti
 - Do not substitute another portrait.
 
 ## Runtime constraints
-- Development machine: Intel HD Graphics 620, 8 GB RAM.
-- Treat local development as CPU-first. Intel GPU acceleration is optional and must be verified against the installed graphics driver.
-- Do not assume this machine can render realistic talking-head video in real time.
+- Development machine (confirmed): Windows 10, Intel Core i3-7020U (7th generation, 2 cores / 4 threads), Intel HD Graphics 620, 8 GB RAM.
+- OpenVINO's current system requirements list Windows 10 and 6th-14th generation Intel Core CPUs as supported; Intel HD Graphics is listed as a supported GPU family. GPU inference still requires a compatible, sufficiently recent Intel graphics driver and must be tested on this exact machine.
+- Treat local development as CPU-first. The i3-7020U and 8 GB RAM are a constrained test environment; do not promise fast generation or real-time lip-sync.
+- Do not install a large animation stack on the user's everyday computer as the first step. First validate the selected model, exact checkpoint licences, and a small reproducible test in an isolated environment. If local CPU generation is too slow, keep local use for development and evaluate a separately budgeted GPU worker for production.
 
 ## Licence review
 - SadTalker source code declares Apache-2.0. Its README also lists pretrained components including Wav2Lip, GFPGAN, face-alignment/dlib assets, Deep3DFaceReconstruction and other third-party components. The source-code licence alone does not establish commercial permission for every checkpoint or dependency. Do not ship downloaded weights until each exact artefact's licence and provenance is verified.
