@@ -218,7 +218,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setSpeechError('');
     const recognition = new Recognition();
     recognition.lang = 'fr-FR';
-    recognition.interimResults = false;
+    recognition.interimResults = true;
     recognition.continuous = true;
     recognition.onresult = event => {
       const transcript = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
@@ -332,7 +332,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <h3 className="font-bold text-slate-800">Now it is your turn</h3>
                   <p className="text-sm text-slate-600 mt-1">{step.question}</p>
                   <div className="flex flex-col sm:flex-row gap-2 mt-4">
-                    <input value={studentAnswer} onChange={event => setStudentAnswer(event.target.value)} placeholder="Your French sentence will appear here…" className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"/>
+                    <input value={studentAnswer} onChange={event => setStudentAnswer(event.target.value)} placeholder="Your French sentence will appear here…" className={`flex-1 min-w-0 rounded-xl border px-4 py-3 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-amber-300 ${listening ? 'border-amber-300 bg-amber-50' : 'border-slate-200 bg-amber-50/60'}`}/>
                     {voiceSupported && <button type="button" onClick={listening ? stopListening : startListening} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${listening ? 'bg-rose-600 text-white' : 'bg-white border border-emerald-200 text-emerald-800'}`}>
                       {listening ? <Square size={16}/> : <Mic size={16}/>} {listening ? 'Stop microphone' : 'Start microphone'}
                     </button>}
