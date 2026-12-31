@@ -153,7 +153,6 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     try {
       const result = await askGemini('Student attempt: ' + answer, systemInstruction);
       setFeedback(result);
-      if (teacherEnabled) speakText(result);
     } catch (error) {
       setSpeechError(error instanceof Error ? error.message : 'I could not check that answer. Please try again.');
     } finally { setLoading(false); }
@@ -281,7 +280,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
                   <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <button type="button" onClick={() => speakText(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Play French sentence</button>
-                    <button type="button" onClick={stopTeacher} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
+                    <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
                     <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
                   </div>
                   <p className="text-xs text-slate-500 mt-2">{teacherSpeaking ? (teacherPaused ? 'Teacher is paused.' : 'Teacher is speaking. You can pause or stop at any time.') : 'Teacher audio is stopped. Press Play whenever you want to hear the sentence.'}</p>
