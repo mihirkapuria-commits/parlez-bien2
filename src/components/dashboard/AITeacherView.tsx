@@ -1,10 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { User, ChatMessage } from '../../types';
+import { User } from '../../types';
 import { askGemini } from '../../utils/geminiClient';
-import { Send, Mic, Volume2, Sparkles, Bot, RefreshCw, Square, MessageCircle, Languages, Headphones } from 'lucide-react';
+import { Mic, Volume2, Square, Play, Pause, MessageCircle, Languages, Headphones, Send, RefreshCw, BookOpen, ChevronRight } from 'lucide-react';
 
 interface AITeacherViewProps { currentUser: User; }
-
 type RecognitionResult = { transcript: string };
 type RecognitionEvent = { results: ArrayLike<ArrayLike<RecognitionResult>> };
 type RecognitionLike = {
@@ -18,23 +17,64 @@ type SpeechWindow = Window & {
   SpeechRecognition?: new () => RecognitionLike;
   webkitSpeechRecognition?: new () => RecognitionLike;
 };
+type LessonStep = {
+  french: string;
+  english: string;
+  words: { french: string; english: string }[];
+  question: string;
+  expectedFrench: string;
+  explanation: string;
+  feedback?: string;
+};
 
 const TEACHER_IMAGE = '/assets/parlez-teacher.jpg';
+const TOPICS = [
+  'Greetings and introductions', 'At home and with family', 'At school and with friends',
+  'Shopping and buying things', 'Food and ordering at a restaurant', 'Travelling and directions',
+  'Daily routine', 'At work', 'Health and appointments', 'Making plans and invitations'
+];
+
+const parseLesson = (raw: string): LessonStep => {
+  const cleaned = raw.replace(/```json/gi, '').replace(/```/g, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start >= 0 && end > start) {
+    try {
+      const value = JSON.parse(cleaned.slice(start, end + 1));
+      if (value.french && value.english && Array.isArray(value.words)) return value as LessonStep;
+    } catch { /* show a safe fallback below */ }
+  }
+  return {
+    french: 'Bonjour ! Comment allez-vous aujourd’hui ?',
+    english: 'Hello! How are you today?',
+    words: [
+      { french: 'Bonjour', english: 'Hello / Good morning' },
+      { french: 'Comment', english: 'How' },
+      { french: 'allez-vous', english: 'are you (formal)' },
+      { french: 'aujourd’hui', english: 'today' }
+    ],
+    question: 'Can you say “Hello! How are you today?” in French?',
+    expectedFrench: 'Bonjour ! Comment allez-vous aujourd’hui ?',
+    explanation: 'This is a polite way to greet someone and ask how they are.'
+  };
+};
 
 export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => {
-  const [messages, setMessages] = useState<ChatMessage[]>([{
-    id: 'welcome', sender: 'teacher',
-    text: `Bonjour ${currentUser.name}! Je suis votre professeure de français chez ParlezBien. Nous allons apprendre à votre rythme. Préférez-vous commencer par une conversation, la grammaire ou la préparation au TEF/TCF ?`,
-    timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-  }]);
-  const [input, setInput] = useState('');
+  const [topic, setTopic] = useState(TOPICS[0]);
+  const [step, setStep] = useState<LessonStep | null>(null);
+  const [studentAnswer, setStudentAnswer] = useState('');
+  const [feedback, setFeedback] = useState('');
   const [loading, setLoading] = useState(false);
   const [listening, setListening] = useState(false);
-  const [voiceMode, setVoiceMode] = useState(true);
-  const [now, setNow] = useState(Date.now());
-  const [speechError, setSpeechError] = useState('');
+  const [teacherPaused, setTeacherPaused] = useState(false);
+  const [teacherSpeaking, setTeacherSpeaking] = useState(false);
+  const [teacherEnabled, setTeacherEnabled] = useState(true);
   const [voiceSupported, setVoiceSupported] = useState(false);
+  const [speechError, setSpeechError] = useState('');
+  const [stepNumber, setStepNumber] = useState(0);
+  const [now, setNow] = useState(Date.now());
   const recognitionRef = useRef<RecognitionLike | null>(null);
+  const lastSpokenRef = useRef('');
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -48,7 +88,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     };
   }, []);
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, loading]);
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [step, feedback]);
 
   const trialEnd = currentUser.subscription.trialStartedAt + currentUser.subscription.trialDurationMinutes * 60000;
   const remaining = Math.max(0, trialEnd - now);
@@ -60,44 +100,79 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
       return;
     }
     window.speechSynthesis.cancel();
+    lastSpokenRef.current = text;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'fr-FR';
-    utterance.rate = 0.92;
+    utterance.rate = 0.82;
+    utterance.onstart = () => { setTeacherSpeaking(true); setTeacherPaused(false); };
+    utterance.onend = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
+    utterance.onerror = () => { setTeacherSpeaking(false); setTeacherPaused(false); };
     window.speechSynthesis.speak(utterance);
   };
 
-  const sendMessage = async (rawText: string) => {
-    const userMsgText = rawText.trim();
-    if (!userMsgText || loading) return;
-    const userMsg: ChatMessage = {
-      id: 'usr-' + Date.now(), sender: 'user', text: userMsgText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-    setMessages(prev => [...prev, userMsg]);
-    setInput('');
+  const stopTeacher = () => {
+    window.speechSynthesis?.cancel();
+    setTeacherSpeaking(false);
+    setTeacherPaused(false);
+  };
+
+  const pauseTeacher = () => {
+    if (!('speechSynthesis' in window)) return;
+    if (window.speechSynthesis.paused) {
+      window.speechSynthesis.resume();
+      setTeacherPaused(false);
+    } else if (window.speechSynthesis.speaking) {
+      window.speechSynthesis.pause();
+      setTeacherPaused(true);
+    }
+  };
+
+  const startLesson = async (nextTopic = topic) => {
     setLoading(true);
     setSpeechError('');
-
-    const systemInstruction = `You are ParlezBien's expert, patient French tutor. Learner name: ${currentUser.name}. CEFR level: ${currentUser.proficiency || 'A1'}. Objective: ${currentUser.objective || 'general French learning'}. Explain in ${currentUser.explanationLanguage}. Teach French accurately and progressively. When correcting a spoken or written French sentence, show: 1) what the learner said, 2) a natural corrected version, 3) a short explanation in ${currentUser.explanationLanguage}, and 4) one short practice sentence. For speaking practice, respond naturally as a conversation partner and ask only one question at a time. Keep spoken replies concise and easy to say aloud. Be warm, patient and encouraging. For TEF/TCF, teach exam-relevant skills without inventing official scores. Never claim to hear pronunciation details that are not present in the transcript.`;
-
+    setFeedback('');
+    setStudentAnswer('');
+    stopTeacher();
+    const systemInstruction = `You are a patient, excellent French teacher for a learner at CEFR ${currentUser.proficiency || 'A1'}. The learner's explanation language is ${currentUser.explanationLanguage}. Teach in tiny daily-life steps, never overwhelm the learner. Return ONLY valid JSON, no markdown, with this exact shape: {"french":"one natural everyday French sentence","english":"accurate, simple English translation","words":[{"french":"word or short expression in the same order","english":"meaning in this sentence"}],"question":"one simple instruction asking the learner to say the French sentence","expectedFrench":"the complete correct French sentence","explanation":"one short helpful explanation in ${currentUser.explanationLanguage}"}. Use ${nextTopic} as the conversation context. Choose a sentence suitable for ${currentUser.proficiency || 'A1'} and explain every meaningful French word or expression. Do not add extra sentences. `;
     try {
-      const recentConversation = [...messages.slice(-8), userMsg]
-        .map(message => `${message.sender === 'user' ? 'Student' : 'Teacher'}: ${message.text}`)
-        .join('\n\n');
-      const aiResponseText = await askGemini(recentConversation, systemInstruction);
-      const teacherMsg: ChatMessage = {
-        id: 'tch-' + Date.now(), sender: 'teacher', text: aiResponseText,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
-      setMessages(prev => [...prev, teacherMsg]);
-      if (voiceMode) speakText(aiResponseText);
+      const raw = await askGemini('Create the first step of today’s practical French speaking lesson. Topic: ' + nextTopic, systemInstruction);
+      const lesson = parseLesson(raw);
+      setStep(lesson);
+      setStepNumber(1);
+      if (teacherEnabled) speakText(lesson.french);
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Please try again.';
-      setMessages(prev => [...prev, {
-        id: 'err-' + Date.now(), sender: 'teacher',
-        text: `Je suis désolée, je n'arrive pas à me connecter. ${message}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      }]);
+      setSpeechError(error instanceof Error ? error.message : 'The lesson could not be loaded. Please try again.');
+    } finally { setLoading(false); }
+  };
+
+  const checkAnswer = async (answer: string) => {
+    if (!step || !answer.trim() || loading) return;
+    setLoading(true);
+    setSpeechError('');
+    const systemInstruction = `You are a kind and accurate French speaking coach. The target sentence is: "${step.expectedFrench}". The learner's level is ${currentUser.proficiency || 'A1'}. Evaluate the student's attempt: "${answer}". Respond only in ${currentUser.explanationLanguage}, in 2-4 short sentences. Say whether it is correct or close, show the correct French sentence, and explain only the most important correction. Do not claim to assess accent or pronunciation from a text transcript. End with a short encouragement. `;
+    try {
+      const result = await askGemini('Student attempt: ' + answer, systemInstruction);
+      setFeedback(result);
+      if (teacherEnabled) speakText(result);
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'I could not check that answer. Please try again.');
+    } finally { setLoading(false); }
+  };
+
+  const nextStep = async () => {
+    setLoading(true);
+    setFeedback('');
+    setStudentAnswer('');
+    stopTeacher();
+    const systemInstruction = `You are a patient French teacher. Learner level ${currentUser.proficiency || 'A1'}, explanation language ${currentUser.explanationLanguage}. Return ONLY valid JSON with keys french, english, words (array of french/english pairs), question, expectedFrench, explanation. Create exactly ONE new everyday French sentence for topic "${topic}", slightly building on the previous lesson sentence "${step?.expectedFrench || ''}". Translate into simple English and explain each meaningful word or expression. Ask the learner to say the complete French sentence. No markdown and no extra text.`;
+    try {
+      const raw = await askGemini('Give me the next small speaking-practice step.', systemInstruction);
+      const lesson = parseLesson(raw);
+      setStep(lesson);
+      setStepNumber(n => n + 1);
+      if (teacherEnabled) speakText(lesson.french);
+    } catch (error) {
+      setSpeechError(error instanceof Error ? error.message : 'The next sentence could not be loaded.');
     } finally { setLoading(false); }
   };
 
@@ -105,24 +180,24 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     const speechWindow = window as SpeechWindow;
     const Recognition = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
     if (!Recognition) {
-      setSpeechError('Live microphone input is not available in this browser. Please use Chrome or Edge, or type your answer.');
+      setSpeechError('Microphone input is not available in this browser. Please use Chrome or Edge, or type your answer.');
       return;
     }
-    window.speechSynthesis?.cancel();
+    stopTeacher();
     setSpeechError('');
     const recognition = new Recognition();
     recognition.lang = 'fr-FR';
     recognition.interimResults = false;
-    recognition.continuous = false;
+    recognition.continuous = true;
     recognition.onresult = event => {
-      const transcript = event.results[0]?.[0]?.transcript || '';
-      if (transcript) void sendMessage(transcript);
+      const transcript = Array.from(event.results).map(result => result[0]?.transcript || '').join(' ').trim();
+      if (transcript) setStudentAnswer(transcript);
     };
     recognition.onerror = event => {
       setListening(false);
       setSpeechError(event.error === 'not-allowed'
         ? 'Microphone permission was blocked. Allow microphone access in your browser settings.'
-        : 'I could not hear that clearly. Please try again or type your answer.');
+        : 'The microphone stopped or could not hear clearly. You can start it again.');
     };
     recognition.onend = () => setListening(false);
     recognitionRef.current = recognition;
@@ -130,7 +205,16 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     catch { setListening(false); setSpeechError('The microphone could not start. Please try again.'); }
   };
 
-  const stopListening = () => { recognitionRef.current?.stop(); setListening(false); };
+  const stopListening = () => {
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setListening(false);
+  };
+
+  const submitAnswer = () => {
+    stopListening();
+    void checkAnswer(studentAnswer);
+  };
 
   return (
     <div className="min-h-full bg-[#f5f7fb] text-slate-800 p-4 sm:p-6 lg:p-8">
@@ -138,25 +222,19 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
         <header className="flex flex-wrap items-center justify-between gap-4 mb-6">
           <div>
             <p className="text-xs font-bold tracking-[0.22em] uppercase text-indigo-600">ParlezBien · Personal classroom</p>
-            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">Your French lesson</h1>
-            <p className="text-sm text-slate-500 mt-1">A patient teacher, a conversation at a time.</p>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 mt-1">Learn French, one step at a time</h1>
+            <p className="text-sm text-slate-500 mt-1">Listen in French. Understand in English. Then speak French yourself.</p>
             {currentUser.role !== 'admin' && currentUser.subscription.trialActive &&
               <p className="text-xs text-amber-700 mt-2">Free trial remaining: <strong className="tabular-nums">{trialClock}</strong></p>}
-          </div>
-          <div className="flex items-center gap-2 rounded-full bg-white border border-slate-200 p-1 shadow-sm">
-            <button onClick={() => setVoiceMode(false)} className={`px-4 py-2 rounded-full text-sm font-semibold ${!voiceMode ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}>Text</button>
-            <button onClick={() => setVoiceMode(true)} className={`px-4 py-2 rounded-full text-sm font-semibold ${voiceMode ? 'bg-indigo-600 text-white' : 'text-slate-500 hover:text-slate-900'}`}>Voice</button>
           </div>
         </header>
 
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.5fr)_minmax(300px,0.85fr)] gap-5">
           <section className="bg-white rounded-3xl border border-slate-200 shadow-sm overflow-hidden flex flex-col min-h-[650px]">
-            <div className="relative bg-slate-900 min-h-[270px] sm:min-h-[340px] overflow-hidden">
+            <div className="relative bg-slate-900 min-h-[250px] sm:min-h-[310px] overflow-hidden">
               <img src={TEACHER_IMAGE} alt="Your ParlezBien French teacher" className="absolute inset-0 w-full h-full object-cover object-center" onError={event => { event.currentTarget.style.display = 'none'; }} />
               <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-900/10 to-transparent" />
-              <div className="absolute top-4 left-4 flex items-center gap-2 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" /> Your AI French teacher
-              </div>
+              <div className="absolute top-4 left-4 rounded-full bg-white/90 px-3 py-1.5 text-xs font-semibold text-slate-700 shadow">Your AI French teacher</div>
               <div className="absolute bottom-5 left-5 right-5 flex items-end justify-between gap-3">
                 <div className="text-white">
                   <h2 className="text-2xl font-bold">Bonjour, {currentUser.name}!</h2>
@@ -169,56 +247,118 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
             </div>
 
             <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-sm font-semibold text-slate-700"><MessageCircle size={16} className="text-indigo-600"/> Lesson conversation</div>
-              <div className="flex items-center gap-2 text-xs text-slate-500"><Languages size={14}/> Explanations in {currentUser.explanationLanguage}</div>
+              <div className="flex items-center gap-2 text-sm font-semibold text-slate-700"><MessageCircle size={16} className="text-indigo-600"/> Daily speaking lesson</div>
+              <div className="flex items-center gap-2 text-xs text-slate-500"><Languages size={14}/> English explanations</div>
             </div>
 
-            <div className="flex-1 min-h-[250px] max-h-[420px] overflow-y-auto p-5 space-y-4">
-              {messages.map(msg => (
-                <div key={msg.id} className={`flex ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}>
-                  <div className={`max-w-[88%] rounded-2xl px-4 py-3 shadow-sm ${msg.sender === 'user' ? 'bg-indigo-600 text-white rounded-br-md' : 'bg-slate-50 border border-slate-200 text-slate-800 rounded-bl-md'}`}>
-                    <div className="whitespace-pre-wrap text-sm leading-relaxed">{msg.text}</div>
-                    <div className={`flex items-center justify-between gap-4 mt-2 text-[10px] ${msg.sender === 'user' ? 'text-indigo-100' : 'text-slate-400'}`}>
-                      <span>{msg.timestamp}</span>
-                      {msg.sender === 'teacher' && <button onClick={() => speakText(msg.text)} className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-800"><Volume2 size={13}/> Listen</button>}
-                    </div>
-                  </div>
+            <div className="p-5 border-b border-slate-100 bg-slate-50">
+              <label htmlFor="lesson-topic" className="block text-sm font-semibold text-slate-700 mb-2">What would you like to talk about?</label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <select id="lesson-topic" value={topic} onChange={event => setTopic(event.target.value)} className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-3 py-3 text-sm">
+                  {TOPICS.map(item => <option key={item} value={item}>{item}</option>)}
+                </select>
+                <button type="button" onClick={() => void startLesson()} disabled={loading} className="rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                  {loading && !step ? 'Preparing…' : 'Start today’s lesson'}
+                </button>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-5 flex-1">
+              {!step && <div className="rounded-2xl border border-dashed border-indigo-200 bg-indigo-50 p-6 text-center">
+                <BookOpen size={30} className="mx-auto text-indigo-600 mb-3"/>
+                <h3 className="font-bold text-slate-800">Your first French sentence is waiting</h3>
+                <p className="text-sm text-slate-600 mt-2">Choose a conversation topic and start. Your teacher will speak one sentence, show its English meaning, explain the words, and then ask you to say it in French.</p>
+              </div>}
+
+              {step && <>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-indigo-700">Step {stepNumber} · Listen and understand</span>
+                  <span className="text-xs text-slate-500">{topic}</span>
                 </div>
-              ))}
-              {loading && <div className="flex items-center gap-2 text-sm text-slate-500"><RefreshCw size={15} className="animate-spin text-indigo-600"/> Your teacher is preparing a reply…</div>}
+                <div className="rounded-2xl border border-indigo-100 bg-indigo-50 p-5">
+                  <div className="text-xs font-bold uppercase tracking-wider text-indigo-700 mb-2">Teacher says in French</div>
+                  <p className="text-xl sm:text-2xl font-semibold text-slate-900 leading-relaxed">{step.french}</p>
+                  <p className="mt-3 border-t border-indigo-100 pt-3 text-sm sm:text-base text-slate-700"><strong>English translation:</strong> {step.english}</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => speakText(step.french)} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white"><Volume2 size={16}/> Play French sentence</button>
+                    <button type="button" onClick={stopTeacher} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700"><Square size={14}/> Stop teacher</button>
+                    <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 disabled:opacity-40">{teacherPaused ? <Play size={14}/> : <Pause size={14}/>} {teacherPaused ? 'Resume teacher' : 'Pause teacher'}</button>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-2">{teacherSpeaking ? (teacherPaused ? 'Teacher is paused.' : 'Teacher is speaking. You can pause or stop at any time.') : 'Teacher audio is stopped. Press Play whenever you want to hear the sentence.'}</p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 p-5">
+                  <h3 className="font-bold text-slate-800 mb-3">Understand each French word</h3>
+                  <div className="divide-y divide-slate-100">
+                    {step.words.map((word, index) => <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-3 py-2.5 text-sm">
+                      <span className="font-semibold text-indigo-700">{word.french}</span><span className="text-slate-600">{word.english}</span>
+                    </div>)}
+                  </div>
+                  <p className="mt-3 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-900"><strong>Teacher’s tip:</strong> {step.explanation}</p>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-100 bg-emerald-50/60 p-5">
+                  <h3 className="font-bold text-slate-800">Now it is your turn</h3>
+                  <p className="text-sm text-slate-600 mt-1">{step.question}</p>
+                  <div className="flex flex-col sm:flex-row gap-2 mt-4">
+                    <input value={studentAnswer} onChange={event => setStudentAnswer(event.target.value)} placeholder="Your French sentence will appear here…" className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm"/>
+                    {voiceSupported && <button type="button" onClick={listening ? stopListening : startListening} className={`inline-flex items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold ${listening ? 'bg-rose-600 text-white' : 'bg-white border border-emerald-200 text-emerald-800'}`}>
+                      {listening ? <Square size={16}/> : <Mic size={16}/>} {listening ? 'Stop microphone' : 'Start microphone'}
+                    </button>}
+                    <button type="button" onClick={submitAnswer} disabled={!studentAnswer.trim() || loading} className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-3 text-sm font-semibold text-white disabled:opacity-40"><Send size={16}/> Check my French</button>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-2">{listening ? 'Microphone is on. Click Stop microphone when you have finished speaking.' : 'The microphone is off. It only starts when you click Start microphone.'}</p>
+                  {feedback && <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4 text-sm leading-relaxed whitespace-pre-wrap"><strong className="block text-emerald-800 mb-1">Teacher’s feedback</strong>{feedback}</div>}
+                </div>
+                <div className="flex justify-end">
+                  <button type="button" onClick={() => void nextStep()} disabled={loading || !feedback} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white disabled:opacity-40">
+                    {loading ? <RefreshCw size={16} className="animate-spin"/> : null} Next sentence <ChevronRight size={16}/>
+                  </button>
+                </div>
+              </>}
+              {speechError && <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">{speechError}</p>}
               <div ref={messagesEndRef}/>
             </div>
-
-            {speechError && <p role="status" className="mx-5 mb-2 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">{speechError}</p>}
-            <form onSubmit={event => { event.preventDefault(); void sendMessage(input); }} className="p-4 border-t border-slate-100">
-              <div className="flex gap-2">
-                {voiceMode && <button type="button" onClick={listening ? stopListening : startListening} disabled={loading} aria-label={listening ? 'Stop microphone' : 'Start microphone'} className={`shrink-0 w-12 h-12 rounded-2xl flex items-center justify-center transition ${listening ? 'bg-rose-600 text-white animate-pulse' : 'bg-indigo-50 text-indigo-700 hover:bg-indigo-100'} disabled:opacity-40`}>
-                  {listening ? <Square size={18}/> : <Mic size={20}/>}
-                </button>}
-                <input value={input} onChange={event => setInput(event.target.value)} placeholder={listening ? 'Listening… speak in French' : 'Write or say something in French…'} className="min-w-0 flex-1 rounded-2xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100" />
-                <button type="submit" disabled={loading || !input.trim()} className="w-12 h-12 rounded-2xl bg-indigo-600 text-white flex items-center justify-center hover:bg-indigo-700 disabled:opacity-40"><Send size={18}/></button>
-              </div>
-              <p className="text-[11px] text-slate-400 mt-2">{voiceMode ? (voiceSupported ? 'Tap the microphone, speak, and your teacher will reply aloud.' : 'Voice input depends on browser support; typing is always available.') : 'Type your answer. Your teacher will explain and correct it.'}</p>
-            </form>
           </section>
 
           <aside className="space-y-5">
             <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
-              <div className="flex items-center gap-2 text-indigo-700 font-bold"><Headphones size={18}/> How your lesson works</div>
-              <ol className="mt-4 space-y-4 text-sm text-slate-600">
-                <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-indigo-50 text-indigo-700 grid place-items-center font-bold text-xs shrink-0">1</span><span><strong className="text-slate-800">Speak or type</strong><br/>Practise at your own pace.</span></li>
-                <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-indigo-50 text-indigo-700 grid place-items-center font-bold text-xs shrink-0">2</span><span><strong className="text-slate-800">Get a helpful correction</strong><br/>See a better sentence and a simple explanation.</span></li>
-                <li className="flex gap-3"><span className="w-7 h-7 rounded-full bg-indigo-50 text-indigo-700 grid place-items-center font-bold text-xs shrink-0">3</span><span><strong className="text-slate-800">Try again</strong><br/>Build confidence one response at a time.</span></li>
+              <div className="flex items-center gap-2 text-indigo-700 font-bold"><Headphones size={18}/> Your voice controls</div>
+              <p className="text-sm text-slate-600 mt-2">You are in control. The teacher and student microphone never need to run continuously.</p>
+              <div className="mt-4 space-y-3 text-sm">
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <strong className="text-slate-800">AI teacher voice</strong>
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    <button type="button" onClick={() => { setTeacherEnabled(true); if (step) speakText(step.french); }} className="rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white"><Play size={13} className="inline mr-1"/> Start teacher</button>
+                    <button type="button" onClick={pauseTeacher} disabled={!teacherSpeaking && !teacherPaused} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold disabled:opacity-40"><Pause size={13} className="inline mr-1"/> Pause / resume</button>
+                    <button type="button" onClick={() => { stopTeacher(); setTeacherEnabled(false); }} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold"><Square size={12} className="inline mr-1"/> Stop teacher</button>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-2">{teacherEnabled ? 'Teacher voice is enabled; it speaks when you start a lesson or play a sentence.' : 'Teacher voice is stopped. Click Start teacher whenever you want audio again.'}</p>
+                </div>
+                <div className="rounded-xl bg-slate-50 p-3">
+                  <strong className="text-slate-800">Student microphone</strong>
+                  <p className="text-xs text-slate-500 mt-1">{listening ? 'Microphone is currently listening.' : 'Microphone is off.'}</p>
+                  <button type="button" onClick={listening ? stopListening : startListening} disabled={!step || !voiceSupported} className={`mt-2 rounded-lg px-3 py-2 text-xs font-semibold ${listening ? 'bg-rose-600 text-white' : 'bg-white border border-slate-300 text-slate-700'} disabled:opacity-40`}>
+                    {listening ? 'Stop microphone' : 'Start microphone'}
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div className="bg-white rounded-3xl border border-slate-200 shadow-sm p-5">
+              <div className="flex items-center gap-2 text-indigo-700 font-bold"><BookOpen size={18}/> Our learning method</div>
+              <ol className="mt-4 space-y-3 text-sm text-slate-600">
+                <li><strong className="text-slate-800">1. Listen</strong><br/>Hear one everyday French sentence.</li>
+                <li><strong className="text-slate-800">2. Understand</strong><br/>Read the English translation and each word’s meaning.</li>
+                <li><strong className="text-slate-800">3. Speak</strong><br/>Say the sentence in French using your microphone.</li>
+                <li><strong className="text-slate-800">4. Improve</strong><br/>Get a correction before moving to the next sentence.</li>
               </ol>
             </div>
             <div className="bg-indigo-950 rounded-3xl p-5 text-white shadow-sm">
-              <div className="flex items-center gap-2 text-indigo-200 text-sm font-semibold"><Sparkles size={17}/> Today's encouragement</div>
+              <div className="flex items-center gap-2 text-indigo-200 text-sm font-semibold"><Languages size={17}/> Small steps every day</div>
               <p className="text-xl font-semibold mt-3 leading-snug">“Petit à petit, l’oiseau fait son nid.”</p>
               <p className="text-sm text-indigo-200 mt-2">Little by little, progress adds up.</p>
             </div>
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 leading-relaxed">
-              <strong>Voice note:</strong> Microphone recognition and spoken replies use your browser's built-in speech features. Natural animated lip-sync and a live video avatar require a separate real-time avatar service; they are not represented as active yet.
-            </div>
+            {!voiceSupported && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900">Your browser does not provide speech recognition here. You can still type your French answer. Try the latest Chrome or Edge for microphone practice.</div>}
           </aside>
         </div>
       </div>
