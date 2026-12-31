@@ -133,7 +133,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setFeedback('');
     setStudentAnswer('');
     stopTeacher();
-    const systemInstruction = `You are a patient, excellent French teacher for a learner at CEFR ${currentUser.proficiency || 'A1'}. The learner's explanation language is ${currentUser.explanationLanguage}. Teach in tiny daily-life steps, never overwhelm the learner. Return ONLY valid JSON, no markdown, with this exact shape: {"french":"one natural everyday French sentence","english":"accurate, simple English translation","words":[{"french":"word or short expression in the same order","english":"meaning in this sentence"}],"question":"one simple instruction asking the learner to say the French sentence","expectedFrench":"the complete correct French sentence","explanation":"one short helpful explanation in ${currentUser.explanationLanguage}"}. Use ${nextTopic} as the conversation context. Choose a sentence suitable for ${currentUser.proficiency || 'A1'} and explain every meaningful French word or expression. Do not add extra sentences. `;
+    const systemInstruction = `You are a patient, excellent French teacher for a learner at CEFR ${currentUser.proficiency || 'A1'}. Explain in simple English. Teach in tiny daily-life steps, never overwhelm the learner. Return ONLY valid JSON, no markdown, with this exact shape: {"french":"one natural everyday French sentence","english":"accurate, simple English translation","words":[{"french":"word or short expression in the same order","english":"meaning in this sentence"}],"question":"one simple instruction asking the learner to say the French sentence","expectedFrench":"the complete correct French sentence","explanation":"one short helpful explanation in simple English"}. Use ${nextTopic} as the conversation context. Choose a sentence suitable for ${currentUser.proficiency || 'A1'} and explain every meaningful French word or expression. Do not add extra sentences. `;
     try {
       const raw = await askGemini('Create the first step of today’s practical French speaking lesson. Topic: ' + nextTopic, systemInstruction);
       const lesson = parseLesson(raw);
@@ -149,7 +149,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     if (!step || !answer.trim() || loading) return;
     setLoading(true);
     setSpeechError('');
-    const systemInstruction = `You are a kind and accurate French speaking coach. The target sentence is: "${step.expectedFrench}". The learner's level is ${currentUser.proficiency || 'A1'}. Evaluate the student's attempt: "${answer}". Respond only in ${currentUser.explanationLanguage}, in 2-4 short sentences. Say whether it is correct or close, show the correct French sentence, and explain only the most important correction. Do not claim to assess accent or pronunciation from a text transcript. End with a short encouragement. `;
+    const systemInstruction = `You are a kind and accurate French speaking coach. The target sentence is: "${step.expectedFrench}". The learner's level is ${currentUser.proficiency || 'A1'}. Evaluate the student's attempt: "${answer}". Respond only in simple English, in 2-4 short sentences. Say whether it is correct or close, show the correct French sentence, and explain only the most important correction. Do not claim to assess accent or pronunciation from a text transcript. End with a short encouragement. `;
     try {
       const result = await askGemini('Student attempt: ' + answer, systemInstruction);
       setFeedback(result);
@@ -163,7 +163,7 @@ export const AITeacherView: React.FC<AITeacherViewProps> = ({ currentUser }) => 
     setFeedback('');
     setStudentAnswer('');
     stopTeacher();
-    const systemInstruction = `You are a patient French teacher. Learner level ${currentUser.proficiency || 'A1'}, explanation language ${currentUser.explanationLanguage}. Return ONLY valid JSON with keys french, english, words (array of french/english pairs), question, expectedFrench, explanation. Create exactly ONE new everyday French sentence for topic "${topic}", slightly building on the previous lesson sentence "${step?.expectedFrench || ''}". Translate into simple English and explain each meaningful word or expression. Ask the learner to say the complete French sentence. No markdown and no extra text.`;
+    const systemInstruction = `You are a patient French teacher. Learner level ${currentUser.proficiency || 'A1'}. Explain all meanings in simple English. Return ONLY valid JSON with keys french, english, words (array of french/english pairs), question, expectedFrench, explanation. Create exactly ONE new everyday French sentence for topic "${topic}", slightly building on the previous lesson sentence "${step?.expectedFrench || ''}". Translate into simple English and explain each meaningful word or expression. Ask the learner to say the complete French sentence. No markdown and no extra text.`;
     try {
       const raw = await askGemini('Give me the next small speaking-practice step.', systemInstruction);
       const lesson = parseLesson(raw);
